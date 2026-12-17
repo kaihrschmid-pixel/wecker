@@ -1,0 +1,14 @@
+# Linux-Autostart als Benutzerdienst:
+#   cp wecker.service ~/.config/systemd/user/ && systemctl --user enable --now wecker
+# Pfad unten an den Ort des Repos anpassen.
+[Unit]
+Description=Wecker (QR-Scan)
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/python3 %h/wecker/python/wecker.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target
