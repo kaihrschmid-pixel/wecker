@@ -1,0 +1,61 @@
+<!doctype html><html lang=de><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1,user-scalable=no">
+<meta name=apple-mobile-web-app-capable content=yes><title>Wecker</title>
+<style>
+html,body{margin:0;height:100%;font-family:-apple-system,"Segoe UI",Roboto,sans-serif;background:#0b1030;color:#fff;transition:background 2s,color 2s;cursor:default;user-select:none}
+body.ring{background:#ffd35c;color:#000}body.silent{background:#f6e7c8;color:#000}
+#w{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;text-align:center;gap:28px}
+#clock{font-size:110px;font-weight:700;font-variant-numeric:tabular-nums}
+#qr{width:min(70vw,55vh);image-rendering:pixelated;background:#fff;padding:18px;border-radius:28px;display:none}
+#hint{font-size:26px;max-width:85vw;line-height:1.35;white-space:pre-line}
+#code{font-size:28px;padding:12px;width:min(80vw,520px);text-align:center;display:none}
+button{font-size:30px;padding:22px 44px;border-radius:22px;border:0;background:#ffd35c}
+</style>
+<div id=w><div id=clock></div><img id=qr alt=""><div id=hint>Einmal antippen, damit dieses Gerät klingeln darf.</div>
+<input id=code placeholder="Notfallcode" autocomplete=off><button id=go>Station starten</button></div>
+<script>
+const K='/k/%KEY%',$=i=>document.getElementById(i);
+const local=new URLSearchParams(location.search).has('local');
+let ctx,buf,gain,src,beep,ringSince=0,url='',last='',greetUntil=0;
+async function wake(){try{await navigator.wakeLock.request('screen')}catch(e){}}
+async function go(){
+  ctx=new(window.AudioContext||window.webkitAudioContext)();try{await ctx.resume()}catch(e){}
+  gain=ctx.createGain();gain.connect(ctx.destination);
+  try{const r=await fetch(K+'/sound');buf=await ctx.decodeAudioData(await r.arrayBuffer())}catch(e){buf=null}
+  $('go').remove();if($('hint').textContent.startsWith('Einmal'))$('hint').textContent='';wake();poll()}
+$('go').onclick=go;
+if(local)go(); // eigener Bildschirm des Weckers: Browser läuft mit Autoplay-Erlaubnis
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){wake();if(ctx)ctx.resume()}});
+// Piepton als Notlösung, falls die Musik nicht geladen werden konnte
+function startBeep(){const o=ctx.createOscillator(),g=ctx.createGain();o.type='square';o.connect(g);g.connect(gain);
+  const t=ctx.currentTime;for(let i=0;i<600;i++){g.gain.setValueAtTime(i%2?0:.35,t+i*.25);o.frequency.setValueAtTime(i%4<2?880:1175,t+i*.25)}
+  o.start();return o}
+function play(on){
+  if(!ctx)return;
+  if(on&&!src&&!beep){ringSince=Date.now();ctx.resume();
+    if(buf){src=ctx.createBufferSource();src.buffer=buf;src.loop=true;src.connect(gain);src.start()}else beep=startBeep()}
+  if(on){const p=Math.min(1,(Date.now()-ringSince)/120e3);gain.gain.value=.2+.8*p} // in 2 min von 20 % auf 100 %
+  if(beep&&on&&Date.now()-ringSince>140e3){beep.stop();beep=startBeep();ringSince=Date.now()-120e3}
+  if(!on){if(src){src.stop();src=null}if(beep){beep.stop();beep=null}}}
+$('code').addEventListener('keydown',async e=>{if(e.key==='Enter'){try{await fetch('/aus/'+encodeURIComponent($('code').value.trim()))}catch(x){}$('code').value=''}});
+async function poll(){
+  try{
+    const j=await(await fetch(K+'/status',{cache:'no-store'})).json();
+    if(j.u!==url){url=j.u;if(url)$('qr').src=K+'/qr.png?'+Date.now()}
+    const active=j.s!=='idle';
+    $('qr').style.display=url&&active?'block':'none';
+    document.body.className=j.s;
+    if(!active&&(last==='ring'||last==='silent'))greetUntil=Date.now()+15*60e3;
+    let h=j.s==='ring'?'Mit dem Handy den Code scannen, dann ist Ruhe.':
+      j.s==='silent'?'Jetzt scannen, dann bleibt es still. Sonst klingelt es um '+j.until+'.':
+      Date.now()<greetUntil?'Guten Morgen'+(j.name?', '+j.name:'')+'! ☀️':'';
+    if(active&&!url)h='Kein WLAN, warte auf Verbindung …';
+    if(active&&j.n){h='Kein WLAN. Notfall: Code abtippen und Enter drücken:\n'+j.n}
+    $('code').style.display=active&&j.n&&local?'block':'none';
+    $('hint').textContent=h;
+    play(j.s==='ring');last=j.s;
+  }catch(e){$('hint').textContent='Keine Verbindung zum Wecker …'}
+  setTimeout(poll,1500)}
+function clock(){$('clock').textContent=new Date().toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})}
+clock();setInterval(clock,1000);
+</script>

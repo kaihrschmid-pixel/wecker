@@ -18,6 +18,8 @@ Weitere Details:
 - Weckton: eine eigene Synthese von Griegs „Morgenstimmung“ (gemeinfrei). Eigene Töne gehen auch, siehe unten.
 - Klingelt nach einem Absturz oder Neustart weiter. Ohne WLAN erscheint nach 3 Minuten ein Notfallcode zum Abtippen.
 
+> **Windows oder Linux?** Im Ordner [`python`](python) liegt eine plattformunabhängige Fassung mit denselben Einstellungen.
+
 ## Voraussetzungen
 
 - macOS mit den Xcode Command Line Tools (`xcode-select --install`)
