@@ -17,7 +17,7 @@ try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: t
 
 func log(_ s: String) { FileHandle.standardError.write("\(Date()) \(s)\n".data(using: .utf8)!) }
 
-struct Config: Codable { var time = "06:30"; var days = [1, 2, 3, 4, 5]; var vorlauf: Int? = nil; var name: String? = nil; var port: Int? = nil } // 1 = Montag; vorlauf = stille Scan-Minuten vor dem Alarm; name = für die Begrüßung; port = fester Port für die iPad-Station (Standard 8737)
+struct Config: Codable { var time = "06:30"; var days = [1, 2, 3, 4, 5]; var vorlauf: Int? = nil; var name: String? = nil; var port: Int? = nil; var aufgabe: String? = nil } // 1 = Montag; vorlauf = stille Scan-Minuten vor dem Alarm; name = für die Begrüßung; port = fester Port für die iPad-Station (Standard 8737); aufgabe = "qr", "text" oder "beide"
 struct State: Codable { var day = ""; var started = false; var stopped = false }
 func loadJSON<T: Codable>(_ f: String, _ d: T) -> T {
     guard let x = try? Data(contentsOf: dir.appendingPathComponent(f)) else { return d }
@@ -67,6 +67,59 @@ if args.contains("--station-url") {
     print("http://\(localIP() ?? "<IP-des-Macs>"):\(stationPort())/k/\(stationKey)")
     exit(0)
 }
+// MARK: Spruch abtippen
+// aufgabe "qr": nur scannen; "text": Spruch am Mac oder an der iPad-Station abtippen; "beide": scannen, dann am Handy abtippen
+func aufgabe() -> String {
+    let a = (loadJSON("config.json", Config()).aufgabe ?? "qr").lowercased()
+    return ["qr", "text", "beide"].contains(a) ? a : "qr"
+}
+func sprueche() -> [String] { // eigene Liste neben der config.json, sonst die mitgelieferte
+    let files = [dir.appendingPathComponent("sprueche.txt"), Bundle.main.url(forResource: "sprueche", withExtension: "txt")].compactMap { $0 }
+    for f in files {
+        guard let t = try? String(contentsOf: f, encoding: .utf8) else { continue }
+        let l = t.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && !$0.hasPrefix("#") }
+        if !l.isEmpty { return l }
+    }
+    return ["Ich stehe jetzt auf, weil mein Tag mir gehört."]
+}
+// Tippfehler zählen, Autokorrektur nicht: typografische Zeichen und Leerraum vereinheitlichen
+func normal(_ s: String) -> [Character] {
+    var t = s.precomposedStringWithCanonicalMapping
+    for (a, b) in [("’‘‚`´", "'"), ("„“”«»", "\""), ("–—", "-"), ("…", "...")] { for ch in a { t = t.replacingOccurrences(of: String(ch), with: b) } }
+    return Array(t.split(whereSeparator: { $0.isWhitespace }).joined(separator: " "))
+}
+func spruchOK(_ soll: String, _ ist: String) -> Bool { !soll.isEmpty && normal(soll) == normal(ist) }
+func fehlerText(_ soll: String, _ ist: String) -> String {
+    let a = normal(soll), b = normal(ist)
+    var n = 0; while n < min(a.count, b.count) && a[n] == b[n] { n += 1 }
+    return n > 0 ? "Noch nicht ganz. Die ersten \(n) Zeichen stimmen." : "Noch nicht ganz. Schon der Anfang weicht ab."
+}
+func esc(_ s: String) -> String {
+    s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
+}
+// Seite fürs Handy nach dem Scan (aufgabe "beide")
+func spruchSeite(_ spruch: String, _ fehler: String, _ bisher: String) -> Data {
+    """
+    <!doctype html><html lang=de><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Wecker</title>
+    <style>body{font:20px -apple-system,sans-serif;background:#ffd35c;margin:0;padding:8vh 22px;text-align:center}
+    #s{font-size:26px;font-weight:700;line-height:1.35;margin:0 0 26px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+    textarea{font-size:22px;font-family:inherit;width:100%;box-sizing:border-box;padding:14px;border-radius:14px;border:2px solid #000;min-height:5.5em}
+    button{font-size:24px;padding:16px 36px;border-radius:16px;border:0;background:#000;color:#fff;margin-top:18px}#f{color:#a01d10;font-weight:700;min-height:1.4em}</style>
+    <p>Tippe diesen Satz genau ab:</p><p id=s>\(esc(spruch))</p><p id=f>\(esc(fehler))</p>
+    <form method=get><textarea name=t autocomplete=off autocorrect=off autocapitalize=off spellcheck=false autofocus onpaste='return false' ondrop='return false'>\(esc(bisher))</textarea><br><button>Fertig</button></form>
+    <script>const t=document.querySelector('textarea');t.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();t.form.submit()}})</script>
+    """.data(using: .utf8)!
+}
+func queryItems(_ q: String) -> [String: String] { // Formular schickt Leerzeichen als +
+    var r: [String: String] = [:]
+    for p in q.split(separator: "&") {
+        let kv = p.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+        let dec = { (x: Substring) in x.replacingOccurrences(of: "+", with: " ").removingPercentEncoding ?? "" }
+        r[dec(kv[0])] = kv.count > 1 ? dec(kv[1]) : ""
+    }
+    return r
+}
+
 // eigener Sound (sound.m4a/mp3/wav) > Morgenstimmung
 func soundURL() -> URL? {
     let own = ["m4a", "mp3", "wav"].map { dir.appendingPathComponent("sound.\($0)") }
@@ -218,8 +271,13 @@ body.ring{background:#ffd35c;color:#000}body.silent{background:#f6e7c8;color:#00
 #qr{width:min(70vw,55vh);image-rendering:pixelated;background:#fff;padding:18px;border-radius:28px;display:none}
 #hint{font-size:26px;max-width:85vw;line-height:1.35}
 button{font-size:30px;padding:22px 44px;border-radius:22px;border:0;background:#ffd35c}
+#spruch{font-size:34px;font-weight:700;max-width:85vw;line-height:1.3;display:none;user-select:none;-webkit-user-select:none}
+#tipp{font-size:26px;font-family:inherit;padding:14px;width:min(85vw,760px);min-height:3.2em;border-radius:16px;border:2px solid #000;display:none}
+#fehler{font-size:22px;color:#a01d10;font-weight:700;min-height:1.3em}
 </style>
-<div id=w><div id=clock></div><img id=qr alt=""><div id=hint>Einmal antippen, damit das iPad klingeln darf.</div><button id=go>Station starten</button></div>
+<div id=w><div id=clock></div><img id=qr alt=""><div id=hint>Einmal antippen, damit das iPad klingeln darf.</div>
+<div id=spruch></div><textarea id=tipp placeholder="Hier abtippen, dann Enter" autocomplete=off autocorrect=off autocapitalize=off spellcheck=false></textarea><div id=fehler></div>
+<button id=go>Station starten</button></div>
 <script>
 const K='/k/%KEY%',$=i=>document.getElementById(i);
 let ctx,buf,src,url='',last='',greetUntil=0;
@@ -232,6 +290,11 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 function play(on){
   if(on&&!src&&ctx&&buf){src=ctx.createBufferSource();src.buffer=buf;src.loop=true;src.connect(ctx.destination);ctx.resume();src.start()}
   if(!on&&src){src.stop();src=null}}
+$('tipp').addEventListener('paste',e=>e.preventDefault());$('tipp').addEventListener('drop',e=>e.preventDefault());
+$('tipp').addEventListener('keydown',async e=>{if(e.key!=='Enter')return;e.preventDefault();
+  try{const j=await(await fetch(K+'/tippen?t='+encodeURIComponent($('tipp').value),{cache:'no-store'})).json();
+    $('fehler').textContent=j.ok?'':j.fehler}catch(x){$('fehler').textContent='Keine Verbindung zum Mac …'}});
+let spruch='';
 async function poll(){
   try{
     const j=await(await fetch(K+'/status',{cache:'no-store'})).json();
@@ -243,6 +306,14 @@ async function poll(){
       j.s==='ring'?'Mit dem iPhone den Code scannen, dann ist Ruhe.':
       j.s==='silent'?'Jetzt scannen, dann bleibt es still. Sonst klingelt es um '+j.until+'.':
       Date.now()<greetUntil?'Guten Morgen'+(j.name?', '+j.name:'')+'! ☀️':'';
+    if(j.s!=='idle'&&j.a==='beide')$('hint').textContent=j.s==='ring'?'Mit dem iPhone den Code scannen und dort den Spruch abtippen, dann ist Ruhe.':
+      'Jetzt scannen und den Spruch abtippen, dann bleibt es still. Sonst klingelt es um '+j.until+'.';
+    const tippen=j.s!=='idle'&&!!j.t; // Aufgabe "text": hier oder am Mac abtippen
+    if(tippen)$('hint').textContent=j.s==='silent'?'Tippe diesen Satz genau ab, dann bleibt es still. Sonst klingelt es um '+j.until+'.':'Tippe diesen Satz genau ab und drücke Enter:';
+    if(j.t!==spruch){spruch=j.t;$('tipp').value='';$('fehler').textContent=''}
+    $('spruch').textContent=tippen?j.t:'';
+    $('spruch').style.display=$('tipp').style.display=tippen?'block':'none';
+    if(!tippen)$('fehler').textContent='';
     if(!buf&&j.s==='ring')$('hint').textContent+=' (Ton fehlt, Seite neu laden)';
     play(j.s==='ring');last=j.s;
   }catch(e){$('hint').textContent='Keine Verbindung zum Mac …'}
@@ -259,6 +330,8 @@ final class App: NSObject, NSApplicationDelegate {
     var listener: NWListener?, player: AVAudioPlayer?, speakerID: AudioDeviceID?, oldVolume: Float?
     var window: NSWindow?, frameTimer: Timer?
     let qr = NSImageView(), title = NSTextField(labelWithString: ""), hint = NSTextField(labelWithString: ""), field = NSTextField()
+    let spruchLabel = NSTextField(wrappingLabelWithString: ""), tipp = NSTextField(), fehler = NSTextField(labelWithString: "")
+    var spruch = "", task = "qr" // aktueller Spruch und Aufgabe dieses Alarms
     var silentUntil: Date?, lastTick = Date() // silentUntil: stille Scan-Phase bis zum Alarm
     var sleepAssertion: IOPMAssertionID = 0, activity: NSObjectProtocol?
 
@@ -311,6 +384,7 @@ final class App: NSObject, NSApplicationDelegate {
     func start(silent: Date? = nil) {
         silentUntil = silent; ringing = true; startAt = Date(); hold(true)
         token = (0..<16).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
+        task = aufgabe(); spruch = sprueche().randomElement() ?? ""
         log(silent == nil ? "Alarm startet" : "Stille Scan-Phase")
         if listener == nil { startServer() }; showWindow(); if silent == nil { startSound() }; ringTick()
     }
@@ -328,8 +402,8 @@ final class App: NSObject, NSApplicationDelegate {
                 guard let self else { c.cancel(); return }
                 let line = d.flatMap { String(data: $0, encoding: .utf8) }?.components(separatedBy: "\r\n").first ?? ""
                 let parts = line.split(separator: " ")
-                let path = parts.count >= 2 && parts[0] == "GET" ? String(parts[1].split(separator: "?", omittingEmptySubsequences: false)[0]) : ""
-                self.route(path, c)
+                let target = parts.count >= 2 && parts[0] == "GET" ? parts[1].split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false) : []
+                self.route(target.first.map(String.init) ?? "", target.count > 1 ? queryItems(String(target[1])) : [:], c)
             }
         }
         l.start(queue: .main); listener = l
@@ -344,22 +418,38 @@ final class App: NSObject, NSApplicationDelegate {
         "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><body style='font:700 34px -apple-system;text-align:center;padding:35vh 20px;background:#ffd35c'>\(msg)".data(using: .utf8)!
     }
 
-    func route(_ path: String, _ c: NWConnection) {
+    func json(_ o: [String: Any]) -> Data { (try? JSONSerialization.data(withJSONObject: o)) ?? Data() }
+
+    func route(_ path: String, _ q: [String: String], _ c: NWConnection) {
         let html = "text/html; charset=utf-8", st = "/k/\(stationKey)"
         if path.hasPrefix("/aus/") {
             let ok = ringing && !token.isEmpty && path == "/aus/\(token)"
+            if ok && task != "qr" && !(q["t"].map { spruchOK(spruch, $0) } ?? false) {
+                // gescannt, jetzt noch am Handy den Spruch abtippen; ?json=1 für die Android-App
+                let f = q["t"].map { fehlerText(spruch, $0) } ?? ""
+                if q["json"] != nil { reply(c, "200 OK", "application/json", json(["ok": false, "spruch": spruch, "fehler": f])) }
+                else { reply(c, "200 OK", html, spruchSeite(spruch, f, q["t"] ?? "")) }
+                return
+            }
             let name = loadJSON("config.json", Config()).name.map { ", \($0)" } ?? ""
-            reply(c, ok ? "200 OK" : "404 Not Found", html, page(ok ? "Guten Morgen\(name)! ☀️" : "Dieser Code ist ungültig.")) {
-                if ok { self.stop("QR-Code gescannt") }
+            let body = q["json"] != nil ? json(["ok": ok]) : page(ok ? "Guten Morgen\(name)! ☀️" : "Dieser Code ist ungültig.")
+            reply(c, ok ? "200 OK" : "404 Not Found", q["json"] != nil ? "application/json" : html, body) {
+                if ok { self.stop(self.task == "qr" ? "QR-Code gescannt" : "QR-Code gescannt und Spruch abgetippt") }
+            }
+        } else if path == st + "/tippen" { // Spruch an der iPad-Station abgetippt
+            let t = q["t"] ?? "", ok = ringing && task == "text" && spruchOK(spruch, t)
+            reply(c, "200 OK", "application/json", json(["ok": ok, "fehler": ok ? "" : fehlerText(spruch, t)])) {
+                if ok { self.stop("Spruch an der Station abgetippt") }
             }
         } else if path == st {
             reply(c, "200 OK", html, stationHTML.replacingOccurrences(of: "%KEY%", with: stationKey).data(using: .utf8)!)
         } else if path == st + "/status" {
             let state = ringing ? (silentUntil == nil ? "ring" : "silent") : "idle"
             let until = silentUntil.map { DateFormatter.localizedString(from: $0, dateStyle: .none, timeStyle: .short) } ?? ""
-            let j: [String: String] = ["s": state, "u": ringing ? shownURL : "", "until": until, "name": loadJSON("config.json", Config()).name ?? ""]
-            reply(c, "200 OK", "application/json", (try? JSONSerialization.data(withJSONObject: j)) ?? Data())
-        } else if path == st + "/qr.png", ringing, !shownURL.isEmpty, let img = makeQR(shownURL),
+            let j: [String: String] = ["s": state, "u": ringing && task != "text" ? shownURL : "", "until": until, "name": loadJSON("config.json", Config()).name ?? "",
+                                       "a": task, "t": ringing && task == "text" ? spruch : ""]
+            reply(c, "200 OK", "application/json", json(j))
+        } else if path == st + "/qr.png", ringing, task != "text", !shownURL.isEmpty, let img = makeQR(shownURL),
                   let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil),
                   let png = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) {
             reply(c, "200 OK", "image/png", png)
@@ -399,12 +489,18 @@ final class App: NSObject, NSApplicationDelegate {
         }
         if !windowed && !NSApp.isActive { NSApp.activate(ignoringOtherApps: true); window?.makeKeyAndOrderFront(nil) }
         if listener == nil { startServer() }
-        if let ip = localIP(), let p = listener?.port?.rawValue, p != 0 {
-            noNetSince = nil; field.isHidden = true
-            if let a = silentUntil {
-                hint.stringValue = "Guten Morgen! Jetzt scannen, dann bleibt es still.\nSonst klingelt es um \(DateFormatter.localizedString(from: a, dateStyle: .none, timeStyle: .short))."
+        let bis = silentUntil.map { DateFormatter.localizedString(from: $0, dateStyle: .none, timeStyle: .short) }
+        if task == "text" { // nur Spruch abtippen, kein QR-Code, kein WLAN nötig
+            showSpruch(bis.map { "Guten Morgen! Tippe diesen Satz genau ab, dann bleibt es still.\nSonst klingelt es um \($0)." } ?? "Tippe diesen Satz genau ab und drücke Enter:")
+            qr.isHidden = true; field.isHidden = true
+        } else if let ip = localIP(), let p = listener?.port?.rawValue, p != 0 {
+            noNetSince = nil; field.isHidden = true; hideSpruch(); qr.isHidden = false
+            let wie = task == "beide" ? "scannen und am Handy den Spruch abtippen" : "scannen"
+            if let a = bis {
+                hint.stringValue = "Guten Morgen! Jetzt \(wie), dann bleibt es still.\nSonst klingelt es um \(a)."
             } else {
-                hint.stringValue = "Kamera auf den Code, Link antippen.\niPhone muss im selben WLAN sein wie dieser Mac."
+                hint.stringValue = task == "beide" ? "Kamera auf den Code, Link antippen, Spruch abtippen.\niPhone muss im selben WLAN sein wie dieser Mac."
+                    : "Kamera auf den Code, Link antippen.\niPhone muss im selben WLAN sein wie dieser Mac."
             }
             let u = "http://\(ip):\(p)/aus/\(token)"
             if u != shownURL { shownURL = u; qr.image = makeQR(u); if testMode || mute { snap(); log("URL \(u)") } }
@@ -413,8 +509,10 @@ final class App: NSObject, NSApplicationDelegate {
             qr.image = nil; shownURL = ""
             hint.stringValue = "Kein WLAN, warte auf Verbindung …"
             if Date().timeIntervalSince(noNetSince!) > 180 { // sonst wäre der Wecker unstoppbar
-                hint.stringValue = "Kein WLAN. Notfall: Code abtippen und Enter drücken:\n\(token)"
-                field.isHidden = false
+                if task == "qr" {
+                    hint.stringValue = "Kein WLAN. Notfall: Code abtippen und Enter drücken:\n\(token)"
+                    field.isHidden = false
+                } else { showSpruch("Kein WLAN. Tippe diesen Satz genau ab und drücke Enter:") }
             }
         }
         title.stringValue = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .short)
@@ -439,6 +537,20 @@ final class App: NSObject, NSApplicationDelegate {
         return NSImage(cgImage: cg, size: NSSize(width: 420, height: 420))
     }
 
+    func showSpruch(_ h: String) {
+        hint.stringValue = h
+        if spruchLabel.stringValue != spruch { spruchLabel.stringValue = spruch; tipp.stringValue = ""; fehler.stringValue = "" }
+        if spruchLabel.isHidden {
+            spruchLabel.isHidden = false; tipp.isHidden = false; fehler.isHidden = false
+            window?.makeFirstResponder(tipp)
+        }
+    }
+    func hideSpruch() { spruchLabel.isHidden = true; tipp.isHidden = true; fehler.isHidden = true }
+    @objc func spruchTyped() {
+        if spruchOK(spruch, tipp.stringValue) { stop("Spruch abgetippt") }
+        else { fehler.stringValue = fehlerText(spruch, tipp.stringValue) }
+    }
+
     @objc func typed() { if field.stringValue.trimmingCharacters(in: .whitespaces) == token { stop("Notfallcode") } }
 
     func showWindow() {
@@ -458,7 +570,17 @@ final class App: NSObject, NSApplicationDelegate {
         field.widthAnchor.constraint(equalToConstant: 420).isActive = true
         qr.widthAnchor.constraint(equalToConstant: 380).isActive = true
         qr.heightAnchor.constraint(equalToConstant: 380).isActive = true
-        let st = NSStackView(views: [title, qr, hint, field]); st.orientation = .vertical; st.spacing = 24
+        spruchLabel.font = .systemFont(ofSize: 30, weight: .bold); spruchLabel.textColor = .black; spruchLabel.alignment = .center
+        spruchLabel.isSelectable = false // nicht kopierbar
+        spruchLabel.preferredMaxLayoutWidth = 640; spruchLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 640).isActive = true
+        tipp.font = .systemFont(ofSize: 22); tipp.placeholderString = "Hier abtippen, dann Enter"
+        tipp.usesSingleLineMode = false; tipp.cell?.wraps = true; tipp.cell?.isScrollable = false
+        tipp.target = self; tipp.action = #selector(spruchTyped)
+        tipp.widthAnchor.constraint(equalToConstant: 640).isActive = true
+        tipp.heightAnchor.constraint(equalToConstant: 84).isActive = true
+        fehler.font = .systemFont(ofSize: 17, weight: .semibold); fehler.textColor = NSColor(srgbRed: 0.63, green: 0.11, blue: 0.06, alpha: 1)
+        hideSpruch()
+        let st = NSStackView(views: [title, qr, hint, spruchLabel, tipp, fehler, field]); st.orientation = .vertical; st.spacing = 24
         st.translatesAutoresizingMaskIntoConstraints = false
         st.edgeInsets = NSEdgeInsets(top: 28, left: 44, bottom: 36, right: 44)
         st.wantsLayer = true; st.layer?.backgroundColor = NSColor(white: 1, alpha: 0.93).cgColor
@@ -483,7 +605,7 @@ final class App: NSObject, NSApplicationDelegate {
         frameTimer?.invalidate(); frameTimer = nil
         player?.stop(); player = nil
         if !mute, let id = speakerID, let v = oldVolume { setVolume(id, v) }
-        oldVolume = nil; shownURL = ""; token = ""
+        oldVolume = nil; shownURL = ""; token = ""; spruch = ""
         NSApp.presentationOptions = []; window?.close(); window = nil
         NSApp.setActivationPolicy(.accessory); hold(false)
         if testMode { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { NSApp.terminate(nil) } }

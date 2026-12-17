@@ -5,6 +5,8 @@ Der Handy-Wecker zur Fassung auf Mac, PC oder Tablet. Er klingelt am Bett und ge
 - **den Code der Weckstation** (Mac, PC oder Tablet in der Küche). Die App ruft dann den Link der Station auf, sodass auch Mac und Tablet verstummen. Handy und Station müssen im selben WLAN sein.
 - **oder deinen Ausdruck**, als Notlösung ohne WLAN. Den Code zeigt die App unter „Ausdruck-Code zeigen“. Screenshot machen, ausdrucken und in die Küche hängen.
 
+In der App lässt sich unter „Ausschalten durch“ wählen: nur scannen, nur einen motivierenden Spruch abtippen, oder erst scannen und dann den Spruch abtippen. Verlangt die Weckstation selbst einen Spruch (`"aufgabe": "beide"`), zeigt die App nach dem Scan deren Satz, und Station und Handy verstummen zusammen. Die Sätze stehen in `app/src/main/res/raw/sprueche.txt` (Kopie von `sprueche.txt` im Hauptordner).
+
 Damit man nicht schummelt:
 - Die Alarm-Lautstärke wird alle 2 Sekunden wieder auf Maximum gestellt, die Musik steigt in 2 Minuten von leise auf laut.
 - Die Zurück-Taste tut nichts. Öffnet man die App, landet man wieder auf dem Alarm.

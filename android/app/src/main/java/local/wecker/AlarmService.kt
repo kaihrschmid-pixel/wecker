@@ -72,7 +72,13 @@ class AlarmService : Service() {
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_alarm)
             .setContentTitle("Guten Morgen!")
-            .setContentText("Zum Ausschalten den QR-Code scannen.")
+            .setContentText(
+                when (Settings(this).aufgabe) {
+                    "text" -> "Zum Ausschalten einen Spruch abtippen."
+                    "beide" -> "Zum Ausschalten den QR-Code scannen und einen Spruch abtippen."
+                    else -> "Zum Ausschalten den QR-Code scannen."
+                }
+            )
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)

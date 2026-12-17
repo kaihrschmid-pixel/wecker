@@ -53,8 +53,16 @@ sudo pmset repeat wakeorpoweron MTWRFSU 06:20:00
 | `vorlauf` | Minuten vor `time`, in denen der QR-Code schon still angezeigt wird (0 bis 60) |
 | `name` | Optional, für die Begrüßung nach dem Scan |
 | `port` | Optional, fester Port für die iPad-Station (Standard 8737) |
+| `aufgabe` | Wie der Alarm ausgeht: `"qr"` (Standard, QR-Code scannen), `"text"` (einen motivierenden Spruch am Mac oder an der iPad-Station genau abtippen) oder `"beide"` (scannen, dann den Spruch am Handy abtippen) |
 
 Eigener Weckton: `sound.m4a`, `sound.mp3` oder `sound.wav` neben die `config.json` legen.
+
+### Spruch abtippen
+
+Mit `"aufgabe": "text"` oder `"beide"` erscheint jeden Morgen ein anderer motivierender Satz, der genau abgetippt werden muss. Groß- und Kleinschreibung und Satzzeichen zählen, doppelte Leerzeichen und typografische Anführungszeichen der Handy-Autokorrektur nicht. Bei einem Fehler zeigt der Wecker, wie viele Zeichen von vorne schon stimmen. Einfügen per Zwischenablage ist gesperrt.
+
+Die Sätze stehen in [`sprueche.txt`](sprueche.txt), einer pro Zeile. Eigene Sätze: eine `sprueche.txt` neben die `config.json` legen.
+
 
 ## iPad als Weckstation (optional)
 

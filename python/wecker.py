@@ -2,7 +2,8 @@
 """Wecker für Windows, Linux und macOS.
 
 Ein kleiner Dienst, der zur Weckzeit einen QR-Code im Vollbild zeigt und klingelt.
-Aus geht er nur, wenn man den Code mit dem Handy scannt.
+Aus geht er nur, wenn man den Code mit dem Handy scannt, einen Spruch abtippt
+oder beides (Einstellung "aufgabe" in config.json).
 
 Aufruf:
   wecker.py                  normaler Betrieb (per Autostart)
@@ -16,6 +17,7 @@ import io
 import json
 import os
 import platform
+import random
 import secrets
 import shutil
 import socket
@@ -23,6 +25,9 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
+import urllib.parse
+from html import escape
 from pathlib import Path
 
 try:
@@ -69,7 +74,7 @@ def arg_value(name: str):
 
 # MARK: Konfiguration und Zustand
 DEFAULTS = {"time": "06:30", "days": [1, 2, 3, 4, 5], "vorlauf": 0, "name": None, "port": 8737,
-            "browser": None, "lautstaerke": True}
+            "browser": None, "lautstaerke": True, "aufgabe": "qr"}
 
 
 def load_json(name: str, default: dict) -> dict:
@@ -140,6 +145,73 @@ def sound_file():
         if p.exists():
             return p
     return None
+
+
+# MARK: Spruch abtippen
+AUFGABEN = ("qr", "text", "beide")  # nur scannen, nur Spruch abtippen, erst scannen und dann am Handy abtippen
+ERSATZ_SPRUCH = "Ich stehe jetzt auf, weil mein Tag mir gehört."
+
+
+def aufgabe(c: dict) -> str:
+    a = str(c.get("aufgabe") or "qr").lower()
+    return a if a in AUFGABEN else "qr"
+
+
+def sprueche() -> list:
+    """Eigene Liste neben der config.json, sonst die mitgelieferte."""
+    for p in (DIR / "sprueche.txt", HERE.parent / "sprueche.txt", HERE / "sprueche.txt"):
+        try:
+            lines = [x.strip() for x in p.read_text(encoding="utf-8").splitlines()]
+        except OSError:
+            continue
+        lines = [x for x in lines if x and not x.startswith("#")]
+        if lines:
+            return lines
+    return [ERSATZ_SPRUCH]
+
+
+def normal(s: str) -> str:
+    """Tippfehler zählen, Handy-Autokorrektur nicht: typografische Zeichen und Leerraum vereinheitlichen."""
+    s = unicodedata.normalize("NFC", s)
+    for a, b in (("’‘‚`´", "'"), ("„“”«»", '"'), ("–—", "-"), ("…", "...")):
+        for ch in a:
+            s = s.replace(ch, b)
+    return " ".join(s.split())
+
+
+def richtig_bis(soll: str, ist: str) -> int:
+    """Wie viele Zeichen von vorne stimmen."""
+    a, b = normal(soll), normal(ist)
+    n = 0
+    while n < min(len(a), len(b)) and a[n] == b[n]:
+        n += 1
+    return n
+
+
+def spruch_ok(soll: str, ist: str) -> bool:
+    return bool(soll) and normal(soll) == normal(ist)
+
+
+def spruch_seite(spruch: str, fehler: str = "", bisher: str = "") -> bytes:
+    """Seite fürs Handy nach dem Scan: Spruch abtippen, dann ist Ruhe."""
+    return ("<!doctype html><html lang=de><meta charset=utf-8>"
+            "<meta name=viewport content='width=device-width,initial-scale=1'><title>Wecker</title>"
+            "<style>body{font:20px -apple-system,'Segoe UI',Roboto,sans-serif;background:#ffd35c;margin:0;padding:8vh 22px;text-align:center}"
+            "#s{font-size:26px;font-weight:700;line-height:1.35;margin:0 0 26px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}"
+            "textarea{font-size:22px;font-family:inherit;width:100%;box-sizing:border-box;padding:14px;border-radius:14px;border:2px solid #000;min-height:5.5em}"
+            "button{font-size:24px;padding:16px 36px;border-radius:16px;border:0;background:#000;color:#fff;margin-top:18px}"
+            "#f{color:#a01d10;font-weight:700;min-height:1.4em}</style>"
+            "<p>Tippe diesen Satz genau ab:</p>"
+            f"<p id=s>{escape(spruch)}</p><p id=f>{escape(fehler)}</p>"
+            "<form method=get><textarea name=t autocomplete=off autocorrect=off autocapitalize=off spellcheck=false autofocus "
+            f"onpaste='return false' ondrop='return false'>{escape(bisher)}</textarea><br><button>Fertig</button></form>"
+            "<script>const t=document.querySelector('textarea');t.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();t.form.submit()}})</script>"
+            ).encode()
+
+
+def fehler_text(soll: str, ist: str) -> str:
+    n = richtig_bis(soll, ist)
+    return f"Noch nicht ganz. Die ersten {n} Zeichen stimmen." if n else "Noch nicht ganz. Schon der Anfang weicht ab."
 
 
 # MARK: Betriebssystem: Lautstärke, Schlaf verhindern, Browser
@@ -261,6 +333,8 @@ class Wecker:
         self.ringing = False
         self.silent_until = None
         self.token = ""
+        self.spruch = ""
+        self.aufgabe = "qr"
         self.no_net_since = None
         self.last_tick = dt.datetime.now()
         self.key = station_key()
@@ -278,8 +352,11 @@ class Wecker:
             state = "idle" if not self.ringing else ("silent" if self.silent_until else "ring")
             notfall = ""
             if self.ringing and self.no_net_since and time.time() - self.no_net_since > 180:
-                notfall = self.token  # sonst wäre der Wecker ohne WLAN unstoppbar
-            return {"s": state, "u": self.scan_url(), "n": notfall,
+                # sonst wäre der Wecker ohne WLAN unstoppbar; mit Spruch-Aufgabe den Spruch am Bildschirm abtippen
+                notfall = self.token if self.aufgabe == "qr" else "spruch"
+            tippen = self.ringing and (self.aufgabe == "text" or notfall == "spruch")
+            return {"s": state, "u": self.scan_url() if self.aufgabe != "text" else "", "n": notfall,
+                    "a": self.aufgabe, "t": self.spruch if tippen else "",
                     "until": self.silent_until.strftime("%H:%M") if self.silent_until else "",
                     "name": config().get("name") or ""}
 
@@ -287,6 +364,8 @@ class Wecker:
         with self.lock:
             self.ringing, self.silent_until = True, silent_until
             self.token = secrets.token_hex(16)
+            self.aufgabe = aufgabe(config())
+            self.spruch = random.choice(sprueche())
             log("Stille Scan-Phase" if silent_until else "Alarm startet")
             self.awake.set(True)
             if not silent_until:
@@ -305,7 +384,7 @@ class Wecker:
         with self.lock:
             if not self.ringing:
                 return
-            self.ringing, self.silent_until, self.token = False, None, ""
+            self.ringing, self.silent_until, self.token, self.spruch = False, None, "", ""
             log(f"Alarm aus: {why}")
             if not TEST:
                 save_state(day_key(dt.datetime.now()), True, True)
@@ -317,6 +396,10 @@ class Wecker:
     def check_token(self, t: str) -> bool:
         with self.lock:
             return self.ringing and bool(self.token) and secrets.compare_digest(t, self.token)
+
+    def check_spruch(self, t: str) -> bool:
+        with self.lock:
+            return self.ringing and spruch_ok(self.spruch, t)
 
     def tick(self) -> None:
         now = dt.datetime.now()
@@ -384,20 +467,40 @@ def make_handler(w: Wecker):
             self.wfile.write(body)
 
         def do_GET(self):
-            path = self.path.split("?", 1)[0]
+            path, _, query = self.path.partition("?")
+            q = {k: v[0] for k, v in urllib.parse.parse_qs(query, keep_blank_values=True).items()}
             html = "text/html; charset=utf-8"
+            name = config().get("name")
+            hallo = f"Guten Morgen{', ' + name if name else ''}! ☀️"
             if path.startswith("/aus/"):
                 ok = w.check_token(path[5:])
-                name = config().get("name")
-                self.send(200 if ok else 404, html,
-                          page(f"Guten Morgen{', ' + name if name else ''}! ☀️" if ok else "Dieser Code ist ungültig."))
+                if ok and w.aufgabe != "qr" and not ("t" in q and w.check_spruch(q["t"])):
+                    # Gescannt, jetzt noch den Spruch am Handy abtippen. ?json=1 für die Android-App.
+                    fehler = fehler_text(w.spruch, q["t"]) if "t" in q else ""
+                    if "json" in q:
+                        self.send(200, "application/json", json.dumps({"ok": False, "spruch": w.spruch, "fehler": fehler}).encode())
+                    else:
+                        self.send(200, html, spruch_seite(w.spruch, fehler, q.get("t", "")))
+                    return
+                if "json" in q:
+                    self.send(200 if ok else 404, "application/json", json.dumps({"ok": ok}).encode())
+                else:
+                    self.send(200 if ok else 404, html, page(hallo if ok else "Dieser Code ist ungültig."))
                 if ok:
-                    w.stop("QR-Code gescannt")
+                    w.stop("QR-Code gescannt" if w.aufgabe == "qr" else "QR-Code gescannt und Spruch abgetippt")
+            elif path == st + "/tippen":
+                # Spruch direkt an der Station abgetippt (Aufgabe "text" oder Notfall ohne WLAN)
+                t = q.get("t", "")
+                ok = w.ringing and w.aufgabe != "qr" and w.check_spruch(t)
+                self.send(200, "application/json",
+                          json.dumps({"ok": ok, "fehler": "" if ok else fehler_text(w.spruch, t)}).encode())
+                if ok:
+                    w.stop("Spruch abgetippt")
             elif path == st:
                 self.send(200, html, STATION_HTML.replace("%KEY%", w.key).encode())
             elif path == st + "/status":
                 self.send(200, "application/json", json.dumps(w.status()).encode())
-            elif path == st + "/qr.png" and (u := w.scan_url()):
+            elif path == st + "/qr.png" and w.aufgabe != "text" and (u := w.scan_url()):
                 buf = io.BytesIO()
                 segno.make(u, error="m").save(buf, kind="png", scale=12, border=2)
                 self.send(200, "image/png", buf.getvalue())

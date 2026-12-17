@@ -2,7 +2,7 @@
 
 Dieselbe Idee wie die Mac-App, aber plattformunabhängig: ein kleiner Python-Dienst, der zur Weckzeit ein Vollbild-Fenster mit QR-Code öffnet und klingelt. Aus geht er nur per Handy-Scan. Jedes Tablet im WLAN kann zusätzlich als Station dienen (iPad, Android, alter Laptop).
 
-Was gleich ist wie bei der Mac-App: `config.json` mit `time`, `days`, `vorlauf`, `name`, `port`, die stille Scan-Phase, ein täglich neuer Code, Weiterklingeln nach Absturz und der Notfallcode ohne WLAN.
+Was gleich ist wie bei der Mac-App: `config.json` mit `time`, `days`, `vorlauf`, `name`, `port`, `aufgabe` (QR-Code, Spruch abtippen oder beides, siehe Haupt-README), die stille Scan-Phase, ein täglich neuer Code, Weiterklingeln nach Absturz und der Notfallcode ohne WLAN.
 
 Was anders ist:
 - Statt des animierten Sonnenaufgangs zeigt das Fenster eine ruhige Uhr, die zur Weckzeit gelb wird.
@@ -29,4 +29,5 @@ Das legt zwei Aufgaben in der Aufgabenplanung an: „Wecker“ startet beim Anme
 - Probe der stillen Phase: `python3 wecker.py --test --silent`
 - Im Fenster statt Vollbild: zusätzlich `--window`
 - Adresse für ein Tablet als Station: `python3 wecker.py --station-url`
+- Selbsttest der Ausschalt-Aufgaben (ohne Bildschirm und Ton): `python3 selbsttest.py`
 - Log: `wecker.log` neben der Konfiguration

@@ -9,10 +9,15 @@ body.ring{background:#ffd35c;color:#000}body.silent{background:#f6e7c8;color:#00
 #qr{width:min(70vw,55vh);image-rendering:pixelated;background:#fff;padding:18px;border-radius:28px;display:none}
 #hint{font-size:26px;max-width:85vw;line-height:1.35;white-space:pre-line}
 #code{font-size:28px;padding:12px;width:min(80vw,520px);text-align:center;display:none}
+#spruch{font-size:34px;font-weight:700;max-width:85vw;line-height:1.3;display:none}
+#tipp{font-size:26px;font-family:inherit;padding:14px;width:min(85vw,760px);min-height:3.2em;border-radius:16px;border:2px solid #000;display:none;user-select:text}
+#fehler{font-size:22px;color:#a01d10;font-weight:700;min-height:1.3em}
 button{font-size:30px;padding:22px 44px;border-radius:22px;border:0;background:#ffd35c}
 </style>
 <div id=w><div id=clock></div><img id=qr alt=""><div id=hint>Einmal antippen, damit dieses Gerät klingeln darf.</div>
-<input id=code placeholder="Notfallcode" autocomplete=off><button id=go>Station starten</button></div>
+<input id=code placeholder="Notfallcode" autocomplete=off>
+<div id=spruch></div><textarea id=tipp placeholder="Hier abtippen, dann Enter" autocomplete=off autocorrect=off autocapitalize=off spellcheck=false></textarea><div id=fehler></div>
+<button id=go>Station starten</button></div>
 <script>
 const K='/k/%KEY%',$=i=>document.getElementById(i);
 const local=new URLSearchParams(location.search).has('local');
@@ -38,6 +43,12 @@ function play(on){
   if(beep&&on&&Date.now()-ringSince>140e3){beep.stop();beep=startBeep();ringSince=Date.now()-120e3}
   if(!on){if(src){src.stop();src=null}if(beep){beep.stop();beep=null}}}
 $('code').addEventListener('keydown',async e=>{if(e.key==='Enter'){try{await fetch('/aus/'+encodeURIComponent($('code').value.trim()))}catch(x){}$('code').value=''}});
+// Spruch abtippen: kein Einfügen, Enter prüft beim Wecker
+$('tipp').addEventListener('paste',e=>e.preventDefault());$('tipp').addEventListener('drop',e=>e.preventDefault());
+$('tipp').addEventListener('keydown',async e=>{if(e.key!=='Enter')return;e.preventDefault();
+  try{const j=await(await fetch(K+'/tippen?t='+encodeURIComponent($('tipp').value),{cache:'no-store'})).json();
+    $('fehler').textContent=j.ok?'':j.fehler}catch(x){$('fehler').textContent='Keine Verbindung zum Wecker …'}});
+let spruch='';
 async function poll(){
   try{
     const j=await(await fetch(K+'/status',{cache:'no-store'})).json();
@@ -49,9 +60,20 @@ async function poll(){
     let h=j.s==='ring'?'Mit dem Handy den Code scannen, dann ist Ruhe.':
       j.s==='silent'?'Jetzt scannen, dann bleibt es still. Sonst klingelt es um '+j.until+'.':
       Date.now()<greetUntil?'Guten Morgen'+(j.name?', '+j.name:'')+'! ☀️':'';
-    if(active&&!url)h='Kein WLAN, warte auf Verbindung …';
-    if(active&&j.n){h='Kein WLAN. Notfall: Code abtippen und Enter drücken:\n'+j.n}
-    $('code').style.display=active&&j.n&&local?'block':'none';
+    if(active&&j.a==='beide'&&url)h=j.s==='ring'?'Mit dem Handy den Code scannen und dort den Spruch abtippen, dann ist Ruhe.':
+      'Jetzt scannen und den Spruch abtippen, dann bleibt es still. Sonst klingelt es um '+j.until+'.';
+    if(active&&!url&&j.a!=='text')h='Kein WLAN, warte auf Verbindung …';
+    if(active&&j.n&&j.n!=='spruch'){h='Kein WLAN. Notfall: Code abtippen und Enter drücken:\n'+j.n}
+    // Spruch zum Abtippen: bei Aufgabe "text" auf jeder Station, im Notfall ohne WLAN nur am Wecker selbst
+    const tippen=active&&!!j.t&&(j.a==='text'||local);
+    if(tippen)h=j.n==='spruch'?'Kein WLAN. Tippe diesen Satz genau ab und drücke Enter:':
+      j.s==='silent'?'Tippe diesen Satz genau ab, dann bleibt es still. Sonst klingelt es um '+j.until+'.':'Tippe diesen Satz genau ab und drücke Enter:';
+    if(j.t!==spruch){spruch=j.t;$('tipp').value='';$('fehler').textContent=''}
+    $('spruch').textContent=tippen?j.t:'';
+    $('spruch').style.display=$('tipp').style.display=tippen?'block':'none';
+    if(!tippen)$('fehler').textContent='';
+    if(tippen&&document.activeElement!==$('tipp'))$('tipp').focus();
+    $('code').style.display=active&&j.n&&j.n!=='spruch'&&local?'block':'none';
     $('hint').textContent=h;
     play(j.s==='ring');last=j.s;
   }catch(e){$('hint').textContent='Keine Verbindung zum Wecker …'}

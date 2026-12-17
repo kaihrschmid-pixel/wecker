@@ -30,6 +30,18 @@ class Settings(context: Context) {
         get() = p.getLong("ringingSince", 0)
         set(v) { p.edit().putLong("ringingSince", v).commit() }
 
+    /** Ausschalten durch "qr" (scannen), "text" (Spruch abtippen) oder "beide" (erst scannen, dann abtippen). */
+    var aufgabe: String
+        get() = p.getString("aufgabe", "qr")!!.takeIf { it in listOf("qr", "text", "beide") } ?: "qr"
+        set(v) = p.edit().putString("aufgabe", v).apply()
+
+    /** Spruch für den laufenden Alarm. Bleibt gleich, bis der Alarm aus ist, damit man nicht neu würfeln kann. */
+    fun spruch(ctx: Context): String {
+        val since = ringingSince
+        p.getString("spruch", null)?.takeIf { p.getLong("spruchFuer", -1) == since }?.let { return it }
+        return Spruch.alle(ctx).random().also { p.edit().putString("spruch", it).putLong("spruchFuer", since).commit() }
+    }
+
     /** Geheimer Code für den ausgedruckten Notfall-QR-Code. */
     val secret: String
         get() = p.getString("secret", null) ?: ByteArray(12).also { SecureRandom().nextBytes(it) }

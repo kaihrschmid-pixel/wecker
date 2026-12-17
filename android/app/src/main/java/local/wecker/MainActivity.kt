@@ -11,10 +11,13 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings as SysSettings
 import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
@@ -60,11 +63,19 @@ class MainActivity : ComponentActivity() {
         val boxes = names.mapIndexed { i, n -> CheckBox(this).apply { text = n; isChecked = (i + 1) in s.days } }
         root.addView(LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; boxes.forEach { addView(it) } })
 
+        root.addView(label("Ausschalten durch"))
+        val modes = listOf("qr" to "QR-Code scannen", "text" to "Spruch abtippen", "beide" to "Scannen und dann Spruch abtippen")
+        val radios = modes.map { (k, t) -> RadioButton(this).apply { text = t; id = View.generateViewId(); tag = k } }
+        val group = RadioGroup(this).apply { radios.forEach { addView(it) } }
+        group.check(radios.first { it.tag == s.aufgabe }.id)
+        root.addView(group)
+
         fun button(t: String, f: () -> Unit) = Button(this).apply { text = t; setOnClickListener { f() } }.also { root.addView(it) }
 
         button("Speichern") {
             s.enabled = on.isChecked; s.hour = time.hour; s.minute = time.minute
             s.days = boxes.mapIndexedNotNull { i, c -> if (c.isChecked) i + 1 else null }.toSet()
+            s.aufgabe = radios.first { it.id == group.checkedRadioButtonId }.tag as String
             Scheduler.schedule(this); refresh()
             Toast.makeText(this, "Gespeichert", Toast.LENGTH_SHORT).show()
         }
@@ -75,9 +86,10 @@ class MainActivity : ComponentActivity() {
         }
         button("Ausdruck-Code zeigen") { showPaperCode() }
 
-        root.addView(label("Ausschalten geht nur per Scan: entweder den QR-Code der Weckstation (Mac, PC oder Tablet in der Küche) " +
-            "oder deinen Ausdruck. Für den Ausdruck den Code oben anzeigen, Screenshot machen, drucken und dort aufhängen, " +
-            "wo du morgens hinmusst."))
+        root.addView(label("Scannen geht mit dem QR-Code der Weckstation (Mac, PC oder Tablet in der Küche) " +
+            "oder mit deinem Ausdruck. Für den Ausdruck den Code oben anzeigen, Screenshot machen, drucken und dort aufhängen, " +
+            "wo du morgens hinmusst. Beim Spruch musst du einen motivierenden Satz genau abtippen; " +
+            "verlangt die Weckstation selbst einen Spruch, tippst du deren Satz ab."))
 
         hints = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(hints)
