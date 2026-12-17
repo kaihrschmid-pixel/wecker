@@ -17,7 +17,7 @@ try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: t
 
 func log(_ s: String) { FileHandle.standardError.write("\(Date()) \(s)\n".data(using: .utf8)!) }
 
-struct Config: Codable { var time = "06:30"; var days = [1, 2, 3, 4, 5]; var vorlauf: Int? = nil; var name: String? = nil } // 1 = Montag; vorlauf = stille Scan-Minuten vor dem Alarm; name = für die Begrüßung
+struct Config: Codable { var time = "06:30"; var days = [1, 2, 3, 4, 5]; var vorlauf: Int? = nil; var name: String? = nil; var port: Int? = nil } // 1 = Montag; vorlauf = stille Scan-Minuten vor dem Alarm; name = für die Begrüßung; port = fester Port für die iPad-Station (Standard 8737)
 struct State: Codable { var day = ""; var started = false; var stopped = false }
 func loadJSON<T: Codable>(_ f: String, _ d: T) -> T {
     guard let x = try? Data(contentsOf: dir.appendingPathComponent(f)) else { return d }
@@ -52,6 +52,26 @@ func localIP() -> String? {
         if !s.hasPrefix("169.254") { found[n] = s }
     }
     return found["en0"] ?? found.sorted { $0.key < $1.key }.first?.value
+}
+
+// MARK: iPad-Station: geheimer Schlüssel in der Adresse, damit nur die Station den QR-Code abrufen kann
+let stationKey: String = {
+    let f = dir.appendingPathComponent("station-key")
+    if let s = try? String(contentsOf: f, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines), s.count >= 8 { return s }
+    let s = (0..<6).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
+    try? s.write(to: f, atomically: true, encoding: .utf8)
+    return s
+}()
+func stationPort() -> UInt16 { UInt16(clamping: loadJSON("config.json", Config()).port ?? 8737) }
+if args.contains("--station-url") {
+    print("http://\(localIP() ?? "<IP-des-Macs>"):\(stationPort())/k/\(stationKey)")
+    exit(0)
+}
+// eigener Sound (sound.m4a/mp3/wav) > Morgenstimmung
+func soundURL() -> URL? {
+    let own = ["m4a", "mp3", "wav"].map { dir.appendingPathComponent("sound.\($0)") }
+    return (own + [Bundle.main.url(forResource: "morgenstimmung", withExtension: "m4a")].compactMap { $0 })
+        .first { FileManager.default.fileExists(atPath: $0.path) }
 }
 
 // MARK: eingebaute Lautsprecher, unabhängig von Kopfhörern/Bluetooth
@@ -185,6 +205,53 @@ final class Dawn: NSView {
     }
 }
 
+// MARK: Stations-Seite fürs iPad: zeigt Uhr und QR-Code, klingelt mit
+let stationHTML = #"""
+<!doctype html><html lang=de><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1,user-scalable=no">
+<meta name=apple-mobile-web-app-capable content=yes><title>Wecker</title>
+<style>
+html,body{margin:0;height:100%;font-family:-apple-system,sans-serif;background:#0b1030;color:#fff;transition:background 2s,color 2s}
+body.ring{background:#ffd35c;color:#000}body.silent{background:#f6e7c8;color:#000}
+#w{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;text-align:center;gap:28px}
+#clock{font-size:110px;font-weight:700;font-variant-numeric:tabular-nums}
+#qr{width:min(70vw,55vh);image-rendering:pixelated;background:#fff;padding:18px;border-radius:28px;display:none}
+#hint{font-size:26px;max-width:85vw;line-height:1.35}
+button{font-size:30px;padding:22px 44px;border-radius:22px;border:0;background:#ffd35c}
+</style>
+<div id=w><div id=clock></div><img id=qr alt=""><div id=hint>Einmal antippen, damit das iPad klingeln darf.</div><button id=go>Station starten</button></div>
+<script>
+const K='/k/%KEY%',$=i=>document.getElementById(i);
+let ctx,buf,src,url='',last='',greetUntil=0;
+async function wake(){try{await navigator.wakeLock.request('screen')}catch(e){}}
+$('go').onclick=async()=>{
+  ctx=new(window.AudioContext||window.webkitAudioContext)();await ctx.resume();
+  try{const r=await fetch(K+'/sound');buf=await ctx.decodeAudioData(await r.arrayBuffer())}catch(e){}
+  $('go').remove();wake();poll()};
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){wake();if(ctx)ctx.resume()}});
+function play(on){
+  if(on&&!src&&ctx&&buf){src=ctx.createBufferSource();src.buffer=buf;src.loop=true;src.connect(ctx.destination);ctx.resume();src.start()}
+  if(!on&&src){src.stop();src=null}}
+async function poll(){
+  try{
+    const j=await(await fetch(K+'/status',{cache:'no-store'})).json();
+    if(j.u!==url){url=j.u;if(url)$('qr').src=K+'/qr.png?'+Date.now()}
+    $('qr').style.display=url?'block':'none';
+    document.body.className=j.s;
+    if(j.s==='idle'&&(last==='ring'||last==='silent'))greetUntil=Date.now()+15*60e3;
+    $('hint').textContent=
+      j.s==='ring'?'Mit dem iPhone den Code scannen, dann ist Ruhe.':
+      j.s==='silent'?'Jetzt scannen, dann bleibt es still. Sonst klingelt es um '+j.until+'.':
+      Date.now()<greetUntil?'Guten Morgen'+(j.name?', '+j.name:'')+'! ☀️':'';
+    if(!buf&&j.s==='ring')$('hint').textContent+=' (Ton fehlt, Seite neu laden)';
+    play(j.s==='ring');last=j.s;
+  }catch(e){$('hint').textContent='Keine Verbindung zum Mac …'}
+  setTimeout(poll,1500)}
+function clock(){$('clock').textContent=new Date().toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})}
+clock();setInterval(clock,1000);
+</script>
+"""#
+
 final class AlarmWindow: NSWindow { override var canBecomeKey: Bool { true } }
 
 final class App: NSObject, NSApplicationDelegate {
@@ -200,7 +267,7 @@ final class App: NSObject, NSApplicationDelegate {
         let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(t, forMode: .common)
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in self?.tick() }
-        log("bereit")
+        startServer(); log("bereit")
         if testMode { start() } else { tick() }
         if let s = autoEnd { DispatchQueue.main.asyncAfter(deadline: .now() + s) { self.stop("Auto-Ende") } }
     }
@@ -245,31 +312,63 @@ final class App: NSObject, NSApplicationDelegate {
         silentUntil = silent; ringing = true; startAt = Date(); hold(true)
         token = (0..<16).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
         log(silent == nil ? "Alarm startet" : "Stille Scan-Phase")
-        startServer(); showWindow(); if silent == nil { startSound() }; ringTick()
+        if listener == nil { startServer() }; showWindow(); if silent == nil { startSound() }; ringTick()
     }
 
     func startServer() {
-        guard let l = try? NWListener(using: .tcp, on: .any) else { log("Server-Fehler"); return }
+        // fester Port, damit die iPad-Station immer dieselbe Adresse hat; im Testmodus ein freier Port
+        let port: NWEndpoint.Port = testMode ? .any : (NWEndpoint.Port(rawValue: stationPort()) ?? .any)
+        guard let l = try? NWListener(using: .tcp, on: port) else { log("Server-Fehler"); return }
         l.stateUpdateHandler = { [weak self, weak l] st in
-            if case .failed = st, let self, self.listener === l { self.listener = nil }
+            if case .failed(let e) = st, let self, self.listener === l { log("Server: \(e)"); self.listener = nil }
         }
         l.newConnectionHandler = { [weak self] c in
             c.start(queue: .main)
             c.receive(minimumIncompleteLength: 1, maximumLength: 8192) { d, _, _, _ in
-                guard let self else { return }
+                guard let self else { c.cancel(); return }
                 let line = d.flatMap { String(data: $0, encoding: .utf8) }?.components(separatedBy: "\r\n").first ?? ""
-                let ok = self.ringing && line.hasPrefix("GET /aus/\(self.token) ")
-                let name = loadJSON("config.json", Config()).name.map { ", \($0)" } ?? ""
-                let msg = ok ? "Guten Morgen\(name)! ☀️" : "Dieser Code ist ungültig."
-                let html = "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><body style='font:700 34px -apple-system;text-align:center;padding:35vh 20px;background:#ffd35c'>\(msg)"
-                let resp = "HTTP/1.1 \(ok ? "200 OK" : "404 Not Found")\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: \(html.utf8.count)\r\nConnection: close\r\n\r\n\(html)"
-                c.send(content: resp.data(using: .utf8), completion: .contentProcessed { _ in
-                    c.cancel()
-                    if ok { self.stop("QR-Code gescannt") }
-                })
+                let parts = line.split(separator: " ")
+                let path = parts.count >= 2 && parts[0] == "GET" ? String(parts[1].split(separator: "?", omittingEmptySubsequences: false)[0]) : ""
+                self.route(path, c)
             }
         }
         l.start(queue: .main); listener = l
+    }
+
+    func reply(_ c: NWConnection, _ code: String, _ type: String, _ body: Data, then: (() -> Void)? = nil) {
+        var d = "HTTP/1.1 \(code)\r\nContent-Type: \(type)\r\nCache-Control: no-store\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n".data(using: .utf8)!
+        d.append(body)
+        c.send(content: d, completion: .contentProcessed { _ in c.cancel(); then?() })
+    }
+    func page(_ msg: String) -> Data {
+        "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><body style='font:700 34px -apple-system;text-align:center;padding:35vh 20px;background:#ffd35c'>\(msg)".data(using: .utf8)!
+    }
+
+    func route(_ path: String, _ c: NWConnection) {
+        let html = "text/html; charset=utf-8", st = "/k/\(stationKey)"
+        if path.hasPrefix("/aus/") {
+            let ok = ringing && !token.isEmpty && path == "/aus/\(token)"
+            let name = loadJSON("config.json", Config()).name.map { ", \($0)" } ?? ""
+            reply(c, ok ? "200 OK" : "404 Not Found", html, page(ok ? "Guten Morgen\(name)! ☀️" : "Dieser Code ist ungültig.")) {
+                if ok { self.stop("QR-Code gescannt") }
+            }
+        } else if path == st {
+            reply(c, "200 OK", html, stationHTML.replacingOccurrences(of: "%KEY%", with: stationKey).data(using: .utf8)!)
+        } else if path == st + "/status" {
+            let state = ringing ? (silentUntil == nil ? "ring" : "silent") : "idle"
+            let until = silentUntil.map { DateFormatter.localizedString(from: $0, dateStyle: .none, timeStyle: .short) } ?? ""
+            let j: [String: String] = ["s": state, "u": ringing ? shownURL : "", "until": until, "name": loadJSON("config.json", Config()).name ?? ""]
+            reply(c, "200 OK", "application/json", (try? JSONSerialization.data(withJSONObject: j)) ?? Data())
+        } else if path == st + "/qr.png", ringing, !shownURL.isEmpty, let img = makeQR(shownURL),
+                  let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil),
+                  let png = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) {
+            reply(c, "200 OK", "image/png", png)
+        } else if path == st + "/sound", let u = soundURL(), let d = try? Data(contentsOf: u) {
+            let type = ["mp3": "audio/mpeg", "wav": "audio/wav"][u.pathExtension] ?? "audio/mp4"
+            reply(c, "200 OK", type, d)
+        } else {
+            reply(c, "404 Not Found", html, page("Nicht gefunden."))
+        }
     }
 
     func startSound() {
@@ -278,11 +377,8 @@ final class App: NSObject, NSApplicationDelegate {
         if oldVolume == nil { oldVolume = sp.flatMap { getVolume($0.0) } }
         player = nil
         // eigener Sound (sound.m4a/mp3/wav) > Morgenstimmung > Piepton als Notlösung
-        let own = ["m4a", "mp3", "wav"].map { dir.appendingPathComponent("sound.\($0)") }
-        for u in own + [Bundle.main.url(forResource: "morgenstimmung", withExtension: "m4a")].compactMap({ $0 }) {
-            if FileManager.default.fileExists(atPath: u.path), let p = try? AVAudioPlayer(contentsOf: u), p.duration > 0 {
-                player = p; log("Sound: \(u.lastPathComponent)"); break
-            }
+        if let u = soundURL(), let p = try? AVAudioPlayer(contentsOf: u), p.duration > 0 {
+            player = p; log("Sound: \(u.lastPathComponent)")
         }
         if player == nil { log("Sound: Piepton"); player = try? AVAudioPlayer(data: makeTone(), fileTypeHint: AVFileType.wav.rawValue) }
         if let u = sp?.1 { player?.currentDevice = u }
@@ -387,7 +483,7 @@ final class App: NSObject, NSApplicationDelegate {
         frameTimer?.invalidate(); frameTimer = nil
         player?.stop(); player = nil
         if !mute, let id = speakerID, let v = oldVolume { setVolume(id, v) }
-        oldVolume = nil; shownURL = ""; listener?.cancel(); listener = nil
+        oldVolume = nil; shownURL = ""; token = ""
         NSApp.presentationOptions = []; window?.close(); window = nil
         NSApp.setActivationPolicy(.accessory); hold(false)
         if testMode { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { NSApp.terminate(nil) } }

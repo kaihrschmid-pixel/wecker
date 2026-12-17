@@ -48,8 +48,23 @@ sudo pmset repeat wakeorpoweron MTWRFSU 06:20:00
 | `days` | Wochentage, 1 = Montag … 7 = Sonntag |
 | `vorlauf` | Minuten vor `time`, in denen der QR-Code schon still angezeigt wird (0 bis 60) |
 | `name` | Optional, für die Begrüßung nach dem Scan |
+| `port` | Optional, fester Port für die iPad-Station (Standard 8737) |
 
 Eigener Weckton: `sound.m4a`, `sound.mp3` oder `sound.wav` neben die `config.json` legen.
+
+## iPad als Weckstation (optional)
+
+Ein altes iPad kann als zweite Station dienen, z. B. in der Küche an der Kaffeemaschine. Es zeigt eine große Uhr, zur Weckzeit denselben QR-Code wie der Mac und klingelt mit. Gescannt wird wie gewohnt mit dem Handy, egal ob am Mac oder am iPad. Der Mac bleibt das Gehirn und muss dafür im selben WLAN laufen, darf aber auch in einem anderen Raum stehen.
+
+1. Adresse der Station auf dem Mac anzeigen:
+   `~/Applications/Wecker.app/Contents/MacOS/Wecker --station-url`
+2. Die Adresse auf dem iPad in Safari öffnen und „Station starten“ antippen. Erst nach diesem Tippen darf das iPad Ton abspielen.
+3. Damit die Seite die Nacht übersteht:
+   - iPad ans Ladekabel, unter *Einstellungen › Anzeige & Helligkeit › Automatische Sperre* „Nie“ wählen.
+   - Lautstärke am iPad hochdrehen; die Seite kann sie nicht selbst steuern.
+   - Am besten mit *Geführter Zugriff* (Bedienungshilfen) sperren, dann bleibt die Seite im Vordergrund.
+
+Die Adresse enthält einen geheimen Schlüssel (`station-key` neben der `config.json`), damit nicht jedes Gerät im WLAN den Code abrufen kann. Wer schummeln will, könnte sie aber aufs Handy holen – also lieber nicht dort speichern. Löschst du die Datei, entsteht beim nächsten Start ein neuer Schlüssel.
 
 ## Nützliche Befehle
 
