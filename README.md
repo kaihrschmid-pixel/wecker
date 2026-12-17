@@ -19,6 +19,8 @@ Weitere Details:
 - Klingelt nach einem Absturz oder Neustart weiter. Ohne WLAN erscheint nach 3 Minuten ein Notfallcode zum Abtippen.
 
 > **Windows oder Linux?** Im Ordner [`python`](python) liegt eine plattformunabhängige Fassung mit denselben Einstellungen.
+>
+> **Android-Handy am Bett?** Im Ordner [`android`](android) liegt eine App, die nur per Scan des Stations-Codes oder eines Ausdrucks ausgeht.
 
 ## Voraussetzungen
 
