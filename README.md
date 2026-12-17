@@ -18,6 +18,8 @@ Weitere Details:
 - Weckton: eine eigene Synthese von Griegs „Morgenstimmung“ (gemeinfrei). Eigene Töne gehen auch, siehe unten.
 - Klingelt nach einem Absturz oder Neustart weiter. Ohne WLAN erscheint nach 3 Minuten ein Notfallcode zum Abtippen.
 
+> **Android-Handy am Bett?** Im Ordner [`android`](android) liegt eine App, die nur per Scan des Stations-Codes oder eines Ausdrucks ausgeht.
+
 ## Voraussetzungen
 
 - macOS mit den Xcode Command Line Tools (`xcode-select --install`)
