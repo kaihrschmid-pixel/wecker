@@ -1,6 +1,7 @@
 import XCTest
 
-/// Spielt im Simulator nach, ob sich der Wecker austricksen lässt: App beenden, Alarm abwarten, ignorieren, wieder geweckt werden.
+/// Stellt im Simulator einen Probealarm und beendet die App. Ob es danach klingelt, beobachtet tool/wecktest_beobachten.py von außen:
+/// Beim Weckton stürzt der Startbildschirm des Simulators ab (Fehler in Apples ToneLibrary, iOS 26.5), und XCTest verliert die Verbindung.
 /// Läuft nur in der CI, siehe tool/ios_wecktest.sh.
 final class WeckTest: XCTestCase {
   let app = XCUIApplication()
@@ -17,7 +18,7 @@ final class WeckTest: XCTestCase {
     a.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", enthaelt)).firstMatch
   }
 
-  func testNichtAustricksbar() throws {
+  func testStellen() throws {
     continueAfterFailure = false
     app.launch()
     // Rest eines früheren Versuchs: der Probealarm läuft noch
@@ -34,27 +35,5 @@ final class WeckTest: XCTestCase {
     sleep(2)
     XCUIDevice.shared.press(.home)
     app.terminate()  // selbst mit beendeter App muss es klingeln
-
-    let loesen = knopf("Aufgabe lösen", in: system)
-    // Auf langsamen CI-Rechnern verstreicht der erste Alarm, bevor die App beendet ist. Dann zählt der nächste nach zwei Minuten.
-    let da = loesen.waitForExistence(timeout: 200)
-    if !da { bild("2-kein-alarm") }
-    XCTAssertTrue(da, "Der Systemwecker klingelt bei beendeter App")
-    bild("2-alarm")
-
-    // Nichts tun. Zwei Minuten später muss es von selbst wieder klingeln.
-    sleep(90)
-    XCTAssertTrue(loesen.waitForExistence(timeout: 150), "Ohne gelöste Aufgabe klingelt es wieder")
-
-    // Antippen nur zur Information: Sobald der Weckton anläuft, stürzt der Startbildschirm im Simulator ab
-    // (Fehler in Apples ToneLibrary, iOS 26.5). Deshalb zählt das Ergebnis nicht.
-    let lose = XCTExpectedFailure.Options()
-    lose.isStrict = false
-    XCTExpectFailure("Simulator stürzt beim Weckton ab", options: lose) {
-      loesen.tap()
-      let offen = app.wait(for: .runningForeground, timeout: 20) && knopf("Probealarm abbrechen", in: app).waitForExistence(timeout: 20)
-      print("Aufgabe nach dem Antippen offen: \(offen)")
-      bild("3-nach-antippen")
-    }
   }
 }

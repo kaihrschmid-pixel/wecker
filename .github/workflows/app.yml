@@ -90,6 +90,7 @@ jobs:
       - run: flutter build ios --simulator --debug
       - run: gem list -i xcodeproj || gem install xcodeproj --no-document
       - run: ruby tool/ios_wecktest.rb
+      - run: python3 -m pip install --break-system-packages pillow
       - run: bash tool/ios_wecktest.sh
       - if: always()
         name: Bilder verkleinert ins Protokoll
