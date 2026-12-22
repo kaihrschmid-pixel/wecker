@@ -85,7 +85,7 @@ final class Systemwecker {
       // Erst fragen, wenn es etwas zu stellen gibt
       guard !zeiten.isEmpty, (try? await manager.requestAuthorization()) == .authorized else { return 0 }
     }
-    let ton = tonBereitstellen(klang)
+    let weckton = ton(klang)
     let art = "\(klang)|\(titel)", d = UserDefaults.standard
     let neueArt = d.string(forKey: "weckerArt") != art
     let gewollt = Dictionary(zeiten.map { (kennung($0), $0) }, uniquingKeysWith: { a, _ in a })
@@ -114,7 +114,7 @@ final class Systemwecker {
           attributes: AlarmAttributes<WeckerDaten>(presentation: AlarmPresentation(alert: anzeige(titel)), metadata: WeckerDaten(), tintColor: .orange),
           stopIntent: AufgabeOeffnen(),
           secondaryIntent: AufgabeOeffnen(),
-          sound: ton))
+          sound: weckton))
         gestellt.insert(id)
       } catch {
         NSLog("Wecker: %@ nicht gestellt: %@", "\(wann)", "\(error)")
@@ -135,19 +135,8 @@ final class Systemwecker {
       secondaryButton: loesen, secondaryButtonBehavior: .custom)
   }
 
-  /// iOS sucht eigene Wecktöne in Library/Sounds.
-  private func tonBereitstellen(_ klang: String) -> AlertConfiguration.AlertSound {
-    let fm = FileManager.default
-    let name = "\(klang).wav"
-    guard let quelle = Bundle.main.path(forResource: FlutterDartProject.lookupKey(forAsset: "assets/klang/\(name)"), ofType: nil),
-      let bib = fm.urls(for: .libraryDirectory, in: .userDomainMask).first
-    else { return .default }
-    let ordner = bib.appendingPathComponent("Sounds"), ziel = ordner.appendingPathComponent(name)
-    if !fm.contentsEqual(atPath: quelle, andPath: ziel.path) {
-      try? fm.createDirectory(at: ordner, withIntermediateDirectories: true)
-      try? fm.removeItem(at: ziel)
-      do { try fm.copyItem(atPath: quelle, toPath: ziel.path) } catch { return .default }
-    }
-    return .named(name)
+  /// Die Töne liegen direkt im App-Paket (Xcode kopiert sie aus assets/klang). Aus Library/Sounds spielt AlarmKit sie nicht zuverlässig.
+  private func ton(_ klang: String) -> AlertConfiguration.AlertSound {
+    Bundle.main.url(forResource: klang, withExtension: "wav") == nil ? .default : .named("\(klang).wav")
   }
 }

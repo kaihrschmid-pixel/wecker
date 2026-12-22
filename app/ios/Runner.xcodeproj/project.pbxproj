@@ -16,6 +16,11 @@
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
+		A2E6EADB43E07C4B1136582E /* cancan.wav in Resources */ = {isa = PBXBuildFile; fileRef = 2A2DF9926E52FD63341041F8 /* cancan.wav */; };
+		55612CF90C92CB99DF60F525 /* fruehling.wav in Resources */ = {isa = PBXBuildFile; fileRef = 36BD80AF01F60D60E8144BAE /* fruehling.wav */; };
+		808007D48DE3554A0E822B54 /* morgenstimmung.wav in Resources */ = {isa = PBXBuildFile; fileRef = 231C2D646C6502DEAA49E72F /* morgenstimmung.wav */; };
+		ACD59F130D015C0812BF394F /* ode_an_die_freude.wav in Resources */ = {isa = PBXBuildFile; fileRef = 5595B740B63F67F148C326EE /* ode_an_die_freude.wav */; };
+		72A700C665938C7B5A6D3376 /* wilhelm_tell.wav in Resources */ = {isa = PBXBuildFile; fileRef = E7E58A666568DDE1E7FCE683 /* wilhelm_tell.wav */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -59,6 +64,11 @@
 		97C146FD1CF9000F007C117D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		97C147001CF9000F007C117D /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		2A2DF9926E52FD63341041F8 /* cancan.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; name = cancan.wav; path = ../assets/klang/cancan.wav; sourceTree = SOURCE_ROOT; };
+		36BD80AF01F60D60E8144BAE /* fruehling.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; name = fruehling.wav; path = ../assets/klang/fruehling.wav; sourceTree = SOURCE_ROOT; };
+		231C2D646C6502DEAA49E72F /* morgenstimmung.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; name = morgenstimmung.wav; path = ../assets/klang/morgenstimmung.wav; sourceTree = SOURCE_ROOT; };
+		5595B740B63F67F148C326EE /* ode_an_die_freude.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; name = ode_an_die_freude.wav; path = ../assets/klang/ode_an_die_freude.wav; sourceTree = SOURCE_ROOT; };
+		E7E58A666568DDE1E7FCE683 /* wilhelm_tell.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; name = wilhelm_tell.wav; path = ../assets/klang/wilhelm_tell.wav; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -115,6 +125,11 @@
 		97C146F01CF9000F007C117D /* Runner */ = {
 			isa = PBXGroup;
 			children = (
+				2A2DF9926E52FD63341041F8 /* cancan.wav */,
+				36BD80AF01F60D60E8144BAE /* fruehling.wav */,
+				231C2D646C6502DEAA49E72F /* morgenstimmung.wav */,
+				5595B740B63F67F148C326EE /* ode_an_die_freude.wav */,
+				E7E58A666568DDE1E7FCE683 /* wilhelm_tell.wav */,
 				97C146FA1CF9000F007C117D /* Main.storyboard */,
 				97C146FD1CF9000F007C117D /* Assets.xcassets */,
 				97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */,
@@ -225,6 +240,11 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A2E6EADB43E07C4B1136582E /* cancan.wav in Resources */,
+				55612CF90C92CB99DF60F525 /* fruehling.wav in Resources */,
+				808007D48DE3554A0E822B54 /* morgenstimmung.wav in Resources */,
+				ACD59F130D015C0812BF394F /* ode_an_die_freude.wav in Resources */,
+				72A700C665938C7B5A6D3376 /* wilhelm_tell.wav in Resources */,
 				97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */,
 				3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */,
 				97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */,
