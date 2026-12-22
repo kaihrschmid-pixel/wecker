@@ -39,6 +39,11 @@ def weckton_abstuerze(ab: float) -> dict:
     return r
 
 
+def pause(zeiten: list) -> float:
+    """Längste Ruhe zwischen zwei Anzeichen. Ein Alarm, der nur stehen bleibt, zählt so nicht doppelt."""
+    return max((b - a for a, b in zip(zeiten, zeiten[1:])), default=0)
+
+
 def main() -> None:
     geraet, ziel = sys.argv[1], Path(sys.argv[2])
     start, gesehen, n = time.time(), [], 0
@@ -53,7 +58,7 @@ def main() -> None:
                 bild.rename(ziel / f"alarm-{n}.png")
             gesehen.append(("Bildschirm", jetzt))
         zeiten = sorted([t for _, t in gesehen] + list(weckton_abstuerze(start).values()))
-        if zeiten and zeiten[-1] - zeiten[0] >= ABSTAND:
+        if pause(zeiten) >= ABSTAND:
             break
         if jetzt - start > DAUER:
             break
@@ -63,9 +68,9 @@ def main() -> None:
     (ziel / "schirm.png").rename(ziel / "zuletzt.png") if (ziel / "schirm.png").exists() else None
     if not zeiten:
         sys.exit("FEHLER: Bei beendeter App hat es nicht geklingelt.")
-    if zeiten[-1] - zeiten[0] < ABSTAND:
+    if pause(zeiten) < ABSTAND:
         sys.exit("FEHLER: Es hat nur einmal geklingelt, das Nachwecken fehlt.")
-    print(f"ok: klingelt bei beendeter App, und {zeiten[-1] - zeiten[0]:.0f} s später wieder")
+    print(f"ok: klingelt bei beendeter App, und nach {pause(zeiten):.0f} s Ruhe wieder")
 
 
 if __name__ == "__main__":
