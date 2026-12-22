@@ -41,11 +41,14 @@ class Steuerung extends ChangeNotifier with WidgetsBindingObserver {
     try {
       z = Zustand.fromJson(jsonDecode(p.getString('zustand') ?? '') as Map<String, dynamic>);
     } catch (_) {}
+    final v = WidgetsBinding.instance.platformDispatcher.views.firstOrNull;
+    final tablet = Geraet.istHandy && v != null && v.physicalSize.shortestSide / v.devicePixelRatio >= 600;
+    final station = Geraet.istRechner || tablet;
     z ??= Zustand(
       id: neueId(),
-      geraet: Geraet.istRechner ? Platform.localHostname.split('.').first : (Platform.isIOS ? 'iPhone oder iPad' : 'Handy'),
-      rolle: Geraet.istRechner ? Rolle.station : Rolle.bett,
-      versatz: Geraet.istRechner ? 5 : 0,
+      geraet: Geraet.istRechner ? Platform.localHostname.split('.').first : (Platform.isIOS ? (tablet ? 'iPad' : 'iPhone') : (tablet ? 'Tablet' : 'Handy')),
+      rolle: station ? Rolle.station : Rolle.bett,
+      versatz: station ? 5 : 0,
     );
     final s = Steuerung._(z, p, sprueche, leise);
     await s.sichern();

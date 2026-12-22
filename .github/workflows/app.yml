@@ -111,6 +111,15 @@ jobs:
           print(max(k)[1])")
           xcrun simctl boot "$ID" && xcrun simctl bootstatus "$ID"
           xcodebuild test -workspace ios/Runner.xcworkspace -scheme WeckTest -destination "id=$ID" -resultBundlePath wecktest.xcresult -parallel-testing-enabled NO 2>&1 | tail -400
+      - if: failure()
+        name: Absturzberichte
+        run: |
+          for f in $(ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -4); do echo "== $f"; head -c 200 "$f"; echo; grep -nE '"(type|signal|indicator|termination|reason)"|asi|lastExceptionBacktrace' "$f" | cut -c1-600 | head -20; python3 -c "
+          import json,sys
+          t=open('$f').read().split(chr(10),1)[1]; j=json.loads(t); im=j['usedImages']
+          print(j.get('asi'), j.get('exception'))
+          for fr in (j.get('lastExceptionBacktrace') or j['threads'][j['faultingThread']]['frames'])[:25]: print(im[fr['imageIndex']].get('name'), fr.get('symbol'))
+          "; done
       - if: always()
         run: xcrun xcresulttool export attachments --path wecktest.xcresult --output-path bilder
       - if: always()

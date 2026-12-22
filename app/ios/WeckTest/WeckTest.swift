@@ -40,8 +40,16 @@ final class WeckTest: XCTestCase {
     bild("4-alarm")
     if !da { print(system.debugDescription) }
     XCTAssertTrue(da, "Der Systemwecker klingelt bei beendeter App")
-    loesen.tap()
-    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30), "Der Alarm öffnet die App")
+    // Der Startbildschirm des Simulators stürzt mit offenem Alarm manchmal ab. Dann zählt der nächste Nachweck-Alarm.
+    var offen = false
+    for _ in 0..<3 where !offen {
+      guard system.wait(for: .runningForeground, timeout: 60), loesen.waitForExistence(timeout: 150) else { continue }
+      sleep(1)
+      guard system.state == .runningForeground, loesen.exists else { continue }
+      loesen.tap()
+      offen = app.wait(for: .runningForeground, timeout: 30)
+    }
+    XCTAssertTrue(offen, "Der Alarm öffnet die App")
     XCTAssertTrue(knopf("Probealarm abbrechen", in: app).waitForExistence(timeout: 30), "Die Aufgabe steht an")
     bild("5-aufgabe")
 

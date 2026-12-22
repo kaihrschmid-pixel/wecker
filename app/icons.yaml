@@ -1,0 +1,6 @@
+flutter_launcher_icons:
+  image_path: assets/symbol.png
+  android: true
+  ios: true
+  windows: { generate: true, image_path: assets/symbol.png }
+  macos: { generate: true, image_path: assets/symbol.png }
