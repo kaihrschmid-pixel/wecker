@@ -67,37 +67,26 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: wecker-windows, path: app/build/windows/x64/runner/Release }
 
-  macos:
+  # Alles für Apple in einem Job, weil freie Macs bei GitHub knapp sind
+  apple:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with: { flutter-version: "${{ env.FLUTTER_VERSION }}", cache: true }
+      # Mac
       - run: flutter build macos --release
       - run: ditto -c -k --keepParent build/macos/Build/Products/Release/Wecker-App.app wecker-mac.zip
       - uses: actions/upload-artifact@v4
         with: { name: wecker-mac, path: app/wecker-mac.zip }
-
-  ios:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with: { flutter-version: "${{ env.FLUTTER_VERSION }}", cache: true }
+      # iPhone und iPad
       - run: xcodebuild -version && xcrun simctl list runtimes
       - run: flutter build ios --release --no-codesign
       # Unsigniert: vor der Installation muss sie mit einer Apple-ID signiert werden
       - run: mkdir Payload && cp -R build/ios/iphoneos/Runner.app Payload/ && zip -qr wecker-ios-unsigniert.ipa Payload
       - uses: actions/upload-artifact@v4
         with: { name: wecker-ios-unsigniert, path: app/wecker-ios-unsigniert.ipa }
-
-  # Im Simulator nachspielen: klingelt es bei beendeter App, und nach dem Wegdrücken wieder?
-  ios-wecktest:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with: { flutter-version: "${{ env.FLUTTER_VERSION }}", cache: true }
+      # Im Simulator nachspielen: klingelt es bei beendeter App, und ohne gelöste Aufgabe wieder?
       - run: flutter build ios --simulator --debug
       - run: gem list -i xcodeproj || gem install xcodeproj --no-document
       - run: ruby tool/ios_wecktest.rb
