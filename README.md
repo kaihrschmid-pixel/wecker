@@ -1,5 +1,7 @@
 # Wecker
 
+> **Neu: eine App für alle Geräte.** Im Ordner [`app`](app) liegt der Wecker als eine gemeinsame App für iPhone, iPad, Mac, Android, Windows und Linux. Hier unten geht es um die ursprüngliche Mac-Fassung.
+
 Ein Mac-Wecker, den man nicht einfach im Halbschlaf wegdrückt. Er klingelt in einem anderen Raum, und ausschalten lässt er sich nur, indem man mit dem Handy einen QR-Code auf dem Bildschirm scannt. Man muss also aufstehen und hingehen.
 
 *A macOS alarm clock you can only turn off by walking over and scanning a QR code with your phone.*

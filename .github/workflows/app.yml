@@ -1,0 +1,136 @@
+name: Wecker-App (alle Plattformen)
+
+on:
+  push:
+    branches: [main]
+    paths: ["app/**", ".github/workflows/app.yml"]
+  pull_request:
+    paths: ["app/**", ".github/workflows/app.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: 3.50.4
+
+defaults:
+  run:
+    working-directory: app
+
+jobs:
+  pruefen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: "${{ env.FLUTTER_VERSION }}", cache: true }
+      - run: flutter analyze
+      - run: flutter test
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: "${{ env.FLUTTER_VERSION }}", cache: true }
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build libgtk-3-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+      - run: flutter build linux --release
+      - run: tar czf wecker-linux.tar.gz -C build/linux/x64/release/bundle .
+      - uses: actions/upload-artifact@v4
+        with: { name: wecker-linux, path: app/wecker-linux.tar.gz }
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: "${{ env.FLUTTER_VERSION }}", cache: true }
+      - run: flutter build apk --release
+      - run: cp build/app/outputs/flutter-apk/app-release.apk wecker.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: wecker-android, path: app/wecker.apk }
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: "${{ env.FLUTTER_VERSION }}", cache: true }
+      - run: flutter build windows --release
+      - uses: actions/upload-artifact@v4
+        with: { name: wecker-windows, path: app/build/windows/x64/runner/Release }
+
+  # Alles für Apple in einem Job, weil freie Macs bei GitHub knapp sind
+  apple:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: "${{ env.FLUTTER_VERSION }}", cache: true }
+      # Mac
+      - run: flutter build macos --release
+      - run: ditto -c -k --keepParent build/macos/Build/Products/Release/Wecker-App.app wecker-mac.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: wecker-mac, path: app/wecker-mac.zip }
+      # iPhone und iPad
+      - run: xcodebuild -version && xcrun simctl list runtimes
+      - run: flutter build ios --release --no-codesign
+      # Unsigniert: vor der Installation muss sie mit einer Apple-ID signiert werden
+      - run: mkdir Payload && cp -R build/ios/iphoneos/Runner.app Payload/ && zip -qr wecker-ios-unsigniert.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with: { name: wecker-ios-unsigniert, path: app/wecker-ios-unsigniert.ipa }
+      # Im Simulator nachspielen: klingelt es bei beendeter App, und ohne gelöste Aufgabe wieder?
+      - run: flutter build ios --simulator --debug
+      - run: gem list -i xcodeproj || gem install xcodeproj --no-document
+      - run: ruby tool/ios_wecktest.rb
+      - run: python3 -m pip install --break-system-packages pillow
+      - run: bash tool/ios_wecktest.sh
+      - if: always()
+        name: Bilder verkleinert ins Protokoll
+        run: |
+          for f in bilder/*.png; do
+            sips -Z 700 -s format jpeg -s formatOptions 50 "$f" --out /tmp/k.jpg > /dev/null
+            echo "BILD $(basename "$f") $(base64 < /tmp/k.jpg | tr -d '\n')"
+          done
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: ios-wecktest-bilder, path: app/bilder }
+
+  android-wecktest:
+    needs: android
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: wecker-android, path: app }
+      - name: KVM freischalten
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          working-directory: app
+          script: python3 tool/android_wecktest.py wecker.apk bilder
+      - if: always()
+        name: Bilder verkleinert ins Protokoll
+        run: |
+          for f in bilder/*.png; do
+            command -v convert >/dev/null || sudo apt-get install -y -qq imagemagick >/dev/null; convert "$f" -resize x700 -quality 50 /tmp/k.jpg
+            echo "BILD $(basename "$f") $(base64 < /tmp/k.jpg | tr -d '\n')"
+          done
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: android-wecktest-bilder, path: app/bilder }
