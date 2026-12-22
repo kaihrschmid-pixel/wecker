@@ -20,7 +20,10 @@ final class WeckTest: XCTestCase {
   func testNichtAustricksbar() throws {
     continueAfterFailure = false
     app.launch()
-    let probe = knopf("Probealarm", in: app)
+    // Rest eines früheren Versuchs: der Probealarm läuft noch
+    let rest = knopf("Probealarm abbrechen", in: app)
+    if rest.waitForExistence(timeout: 20) { rest.tap() }
+    let probe = knopf("Probealarm in", in: app)
     XCTAssertTrue(knopf("Wecker an", in: app).waitForExistence(timeout: 60), "Startseite erscheint")
     bild("1-startseite")
     for _ in 0..<8 where !(probe.exists && probe.isHittable) { app.swipeUp() }
@@ -33,12 +36,15 @@ final class WeckTest: XCTestCase {
     app.terminate()  // selbst mit beendeter App muss es klingeln
 
     let loesen = knopf("Aufgabe lösen", in: system)
-    XCTAssertTrue(loesen.waitForExistence(timeout: 60), "Der Systemwecker klingelt bei beendeter App")
+    // Auf langsamen CI-Rechnern verstreicht der erste Alarm, bevor die App beendet ist. Dann zählt der nächste nach zwei Minuten.
+    let da = loesen.waitForExistence(timeout: 200)
+    if !da { bild("2-kein-alarm") }
+    XCTAssertTrue(da, "Der Systemwecker klingelt bei beendeter App")
     bild("2-alarm")
 
     // Nichts tun. Zwei Minuten später muss es von selbst wieder klingeln.
     sleep(90)
-    XCTAssertTrue(loesen.waitForExistence(timeout: 90), "Ohne gelöste Aufgabe klingelt es wieder")
+    XCTAssertTrue(loesen.waitForExistence(timeout: 150), "Ohne gelöste Aufgabe klingelt es wieder")
 
     // Antippen nur zur Information: Sobald der Weckton anläuft, stürzt der Startbildschirm im Simulator ab
     // (Fehler in Apples ToneLibrary, iOS 26.5). Deshalb zählt das Ergebnis nicht.

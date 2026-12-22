@@ -23,7 +23,7 @@ class Steuerung extends ChangeNotifier with WidgetsBindingObserver {
   final geraet = Geraet();
   late final Abgleich abgleich = Abgleich(zustand: () => z, geaendert: _vonAussen);
 
-  Lage lage = const Lage(Phase.ruhe);
+  Lage lage;
   List<Hinweis> hinweise = [];
   String? ip;
 
@@ -33,7 +33,8 @@ class Steuerung extends ChangeNotifier with WidgetsBindingObserver {
   /// Wie viele Systemwecker gestellt sind (nur Handy und Tablet).
   int? systemwecker;
 
-  Steuerung._(this.z, this._speicher, this.sprueche, this.leise);
+  /// Schon die erste Anzeige kennt einen laufenden Alarm, damit nicht kurz die Startseite aufblitzt.
+  Steuerung._(this.z, this._speicher, this.sprueche, this.leise) : lage = z.lage(DateTime.now());
 
   static Future<Steuerung> laden(List<String> sprueche, {bool leise = false}) async {
     final p = await SharedPreferences.getInstance();
@@ -240,7 +241,7 @@ class Steuerung extends ChangeNotifier with WidgetsBindingObserver {
   final _spieler = AudioPlayer();
   bool _spielt = false;
   DateTime? _spieltSeit;
-  bool _imTakt = false;
+  bool _imTakt = false, _ersterTakt = true;
 
   Future<void> takt() async {
     if (_imTakt) return;
@@ -249,7 +250,8 @@ class Steuerung extends ChangeNotifier with WidgetsBindingObserver {
       final jetzt = DateTime.now();
       final neu = z.lage(jetzt);
       if (z.probe != 0 && jetzt.millisecondsSinceEpoch - z.probe > klingeldauer.inMilliseconds) z.probe = 0;
-      final wechsel = neu.phase != lage.phase || neu.weckzeit != lage.weckzeit;
+      final wechsel = _ersterTakt || neu.phase != lage.phase || neu.weckzeit != lage.weckzeit;
+      _ersterTakt = false;
       if (wechsel && lage.aktiv && !neu.aktiv && lage.weckzeit != null && istGeloest(lage.weckzeit!, z.geloest)) {
         begruessung ??= jetzt; // auch, wenn ein anderes Gerät ausgeschaltet hat
       }
