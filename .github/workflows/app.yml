@@ -90,3 +90,51 @@ jobs:
       - run: mkdir Payload && cp -R build/ios/iphoneos/Runner.app Payload/ && zip -qr wecker-ios-unsigniert.ipa Payload
       - uses: actions/upload-artifact@v4
         with: { name: wecker-ios-unsigniert, path: app/wecker-ios-unsigniert.ipa }
+
+  # Im Simulator nachspielen: klingelt es bei beendeter App, und nach dem Wegdrücken wieder?
+  ios-wecktest:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: "${{ env.FLUTTER_VERSION }}", cache: true }
+      - run: flutter build ios --simulator --debug
+      - run: gem list -i xcodeproj || gem install xcodeproj --no-document
+      - run: ruby tool/ios_wecktest.rb
+      - name: Wecktest
+        shell: bash # mit pipefail
+        run: |
+          ID=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          k=[(tuple(map(int,r.split('iOS-')[1].split('-'))),x['udid']) for r,l in d.items() if '.iOS-' in r for x in l if x['name'].startswith('iPhone')]
+          print(max(k)[1])")
+          xcrun simctl boot "$ID" && xcrun simctl bootstatus "$ID"
+          xcodebuild test -workspace ios/Runner.xcworkspace -scheme WeckTest -destination "id=$ID" -resultBundlePath wecktest.xcresult -parallel-testing-enabled NO 2>&1 | tail -400
+      - if: always()
+        run: xcrun xcresulttool export attachments --path wecktest.xcresult --output-path bilder
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: ios-wecktest-bilder, path: app/bilder }
+
+  android-wecktest:
+    needs: android
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: wecker-android, path: app }
+      - name: KVM freischalten
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          working-directory: app
+          script: python3 tool/android_wecktest.py wecker.apk bilder
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: android-wecktest-bilder, path: app/bilder }
