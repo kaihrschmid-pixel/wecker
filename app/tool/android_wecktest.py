@@ -55,6 +55,9 @@ def pruefe(ok, was):
 
 
 breite, hoehe = map(int, re.findall(rb"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
+# Der Emulator ist langsam: „Launcher reagiert nicht“ soll die App nicht verdecken
+adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
+adb("shell", "am", "broadcast", "-a", "android.intent.action.CLOSE_SYSTEM_DIALOGS")
 adb("install", "-r", "-g", apk)
 adb("shell", "am", "start", "-n", f"{PAKET}/.MainActivity")
 pruefe(finde("Wecker an", 90), "Startseite erscheint")
