@@ -254,7 +254,7 @@ class Steuerung extends ChangeNotifier with WidgetsBindingObserver {
       if (neu.aktiv) begruessung = null;
       if (begruessung != null && jetzt.difference(begruessung!).inMinutes >= 15) begruessung = null;
 
-      await geraet.klingeln(neu.klingelt, leise: leise, seit: neu.weckzeit);
+      await geraet.klingeln(neu, leise: leise);
       await _ton(neu);
       if (wechsel) {
         await _bildschirm();
@@ -264,7 +264,7 @@ class Steuerung extends ChangeNotifier with WidgetsBindingObserver {
       }
       await _wach(jetzt);
       final pause = neu.aktiv ? const Duration(seconds: 4) : const Duration(minutes: 1);
-      if (_vorn && jetzt.difference(_letzterAbgleich) > pause) unawaited(_abgleichen(suchen: true));
+      if ((_vorn || Geraet.istRechner) && jetzt.difference(_letzterAbgleich) > pause) unawaited(_abgleichen(suchen: true));
       notifyListeners();
     } finally {
       _imTakt = false;

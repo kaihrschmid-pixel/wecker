@@ -114,6 +114,13 @@ jobs:
       - if: always()
         run: xcrun xcresulttool export attachments --path wecktest.xcresult --output-path bilder
       - if: always()
+        name: Bilder verkleinert ins Protokoll
+        run: |
+          for f in bilder/*.png; do
+            sips -Z 700 -s format jpeg -s formatOptions 50 "$f" --out /tmp/k.jpg > /dev/null
+            echo "BILD $(basename "$f") $(base64 < /tmp/k.jpg | tr -d '\n')"
+          done
+      - if: always()
         uses: actions/upload-artifact@v4
         with: { name: ios-wecktest-bilder, path: app/bilder }
 
@@ -133,8 +140,16 @@ jobs:
           api-level: 34
           target: google_apis
           arch: x86_64
+          profile: pixel_6
           working-directory: app
           script: python3 tool/android_wecktest.py wecker.apk bilder
+      - if: always()
+        name: Bilder verkleinert ins Protokoll
+        run: |
+          for f in bilder/*.png; do
+            command -v convert >/dev/null || sudo apt-get install -y -qq imagemagick >/dev/null; convert "$f" -resize x700 -quality 50 /tmp/k.jpg
+            echo "BILD $(basename "$f") $(base64 < /tmp/k.jpg | tr -d '\n')"
+          done
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: android-wecktest-bilder, path: app/bilder }

@@ -8,6 +8,8 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'modell.dart';
+
 /// Was dem Gerät noch fehlt, um zuverlässig zu wecken.
 class Hinweis {
   final String id, text;
@@ -27,7 +29,7 @@ class Geraet with WindowListener {
   bool _klingelt = false;
   bool _wach = false;
   Process? _wachProzess;
-  DateTime _letzteLautstaerke = DateTime(2000);
+  DateTime _letzteLautstaerke = DateTime(2000), _letztesVollbild = DateTime(2000);
   String? _alteLautstaerke;
 
   Future<void> starten({required bool versteckt}) async {
@@ -82,11 +84,13 @@ class Geraet with WindowListener {
   }
 
   /// Beim Klingeln: Fenster nach vorn und im Vollbild halten, Lautstärke hoch.
-  Future<void> klingeln(bool an, {required bool leise, DateTime? seit}) async {
+  /// Der Rechner zeigt den Code schon in der stillen Phase, das Handy lässt seinen Dienst nur beim Klingeln laufen.
+  Future<void> klingeln(Lage lage, {required bool leise}) async {
+    final an = lage.klingelt || (istRechner && lage.phase == Phase.still);
     final neu = an != _klingelt;
     _klingelt = an;
     if (Platform.isAndroid) {
-      if (an) await _ruf<void>('klingeln', {'seit': (seit ?? DateTime.now()).millisecondsSinceEpoch});
+      if (an) await _ruf<void>('klingeln');
       if (!an) await _ruf<void>('ruhe'); // in jedem Takt: der Dienst kann ohne die App losgeklingelt haben
       return;
     }
@@ -95,12 +99,19 @@ class Geraet with WindowListener {
     if (an) {
       if (await windowManager.isMinimized()) await windowManager.restore();
       if (neu) {
+        // Schlafenden Bildschirm einschalten (Windows macht das über die Wachsperre selbst)
+        if (Platform.isMacOS) unawaited(_befehl('/usr/bin/caffeinate', ['-u', '-t', '5']));
+        if (Platform.isLinux) unawaited(_befehl('xset', ['dpms', 'force', 'on']));
         await windowManager.show();
         await windowManager.setAlwaysOnTop(true);
       }
-      if (!await windowManager.isFullScreen()) await windowManager.setFullScreen(true);
+      // Nicht mitten in die Vollbild-Animation des Mac hineinfunken
+      if (DateTime.now().difference(_letztesVollbild).inSeconds >= 3 && !await windowManager.isFullScreen()) {
+        _letztesVollbild = DateTime.now();
+        await windowManager.setFullScreen(true);
+      }
       if (neu || !await windowManager.isFocused()) await windowManager.focus();
-      if (!leise && DateTime.now().difference(_letzteLautstaerke).inSeconds > 10) {
+      if (!leise && lage.klingelt && DateTime.now().difference(_letzteLautstaerke).inSeconds > 10) {
         _letzteLautstaerke = DateTime.now();
         unawaited(_laut());
       }

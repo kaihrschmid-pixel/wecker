@@ -36,7 +36,7 @@ def finde(text, sekunden=30, wischen=False):
                 if y2 > y1:
                     return (x1 + x2) // 2, (y1 + y2) // 2
         if wischen:
-            adb("shell", "input", "swipe", "500", "1500", "500", "500", "300")
+            adb("shell", "input", "swipe", str(breite // 2), str(hoehe * 7 // 10), str(breite // 2), str(hoehe * 3 // 10), "300")
         time.sleep(1)
     return None
 
@@ -54,6 +54,7 @@ def pruefe(ok, was):
         sys.exit(1)
 
 
+breite, hoehe = map(int, re.findall(rb"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
 adb("install", "-r", "-g", apk)
 adb("shell", "am", "start", "-n", f"{PAKET}/.MainActivity")
 pruefe(finde("Wecker an", 90), "Startseite erscheint")
